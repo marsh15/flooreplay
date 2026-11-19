@@ -43,7 +43,7 @@ Read [PRODUCT.md](PRODUCT.md) for scope and [ARCHITECTURE.md](ARCHITECTURE.md) f
 - Not a source of accuracy claims. The note corpus labels have not been reviewed by a Tamil speaker, and no model has been scored against them.
 - Not a split-shipment planner. A material fabric or trims shortfall asks for review.
 - Not connected to live ERP systems. Evidence arrives as CSV files.
-- Not rate limited for anonymous replays. Anyone can request replays of the public demo at any cutoff; a deployment that exposes real data must not use this configuration.
+- Not abuse tested. Anonymous replays of the public demo are limited to 120 a minute per client, but the limit lives in process memory (it resets on restart and does not span instances), and anyone can replay the public demo at any cutoff. A deployment that exposes real data must not use this configuration.
 
 ## Run locally
 
