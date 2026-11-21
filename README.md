@@ -77,16 +77,40 @@ In a second shell: `cd frontend && pnpm install --frozen-lockfile && pnpm dev`.
 
 ## Verification
 
+Install the backend and frontend dependencies first (`cd backend && uv sync --frozen`, then `cd frontend && pnpm install --frozen-lockfile --ignore-scripts`). Test database names must end in `_test`.
+
 ```sh
 make test-db                                    # disposable PostgreSQL on port 5435
 export FLOORREPLAY_TEST_DATABASE_URL=postgresql+psycopg://flooreplay_test@localhost:5435/flooreplay_release_test
 export FLOORREPLAY_DATABASE_URL=$FLOORREPLAY_TEST_DATABASE_URL
+export FLOORREPLAY_OPENAI_API_KEY= FLOORREPLAY_ANTHROPIC_API_KEY=
+make migrate                                    # tests require the schema, as in CI
+make seed                                       # synthetic public demo and v1 dataset
 make verify                                     # lint, types, backend tests
 make dataset-verify                             # v1 dataset and the decision cases
-make e2e                                        # browser specs (backend on :8000, seeded)
 ```
 
-Test database names must end in `_test`. [RELEASE_STATUS.md](RELEASE_STATUS.md) records the latest results with their counts and what remains unverified.
+For the complete browser suite, keep those database exports in the same shell and use a new disposable owner on each run. The signed-in journey adopts a policy once per workspace; reusing that sandbox does not test the initial adoption again.
+
+```sh
+export E2E_USERNAME=browser-owner-$(date +%s)
+export E2E_PASSWORD=disposable-browser-test-password
+export E2E_PRIVATE_SANDBOX=1
+(cd backend && uv run python -c 'import os; from flooreplay.auth import create_account; create_account(os.environ["E2E_USERNAME"], os.environ["E2E_PASSWORD"], "owner")')
+(cd backend && uv run python -m flooreplay decisions-demo --owner "$E2E_USERNAME")
+make e2e-install                                 # install the locked Chromium build
+```
+
+In a second shell, export `FLOORREPLAY_DATABASE_URL` to the same disposable URL above, leave both provider keys empty, and run `make backend-dev`. Wait for [API readiness](http://localhost:8000/api/v1/health/ready), then run `make e2e` in the first shell. Playwright starts the frontend. Stop the development API when finished.
+
+To exercise only the anonymous journey against the running Compose demo:
+
+```sh
+cd frontend
+E2E_BASE_URL=http://localhost:5174 E2E_API_BASE=http://localhost:8001 pnpm exec playwright test e2e/decisions-live.spec.ts --grep 'anonymous visitor' --workers=1
+```
+
+[RELEASE_STATUS.md](RELEASE_STATUS.md) records the latest results with their counts and what remains unverified.
 
 ## Earlier versions
 
