@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -467,19 +468,22 @@ def test_a_private_workspace_loaded_with_the_demo_supports_the_whole_write_path(
 def test_anonymous_demo_reads_are_throttled_per_client_but_signed_in_reads_are_not(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from flooreplay import decisions_api
-    from flooreplay.decisions_api import ANONYMOUS_READS_PER_MINUTE
+    from flooreplay import decisions_api, ratelimit
     from flooreplay.ratelimit import SlidingWindowLimiter
 
-    monkeypatch.setattr(decisions_api, "anonymous_reads", SlidingWindowLimiter(ANONYMOUS_READS_PER_MINUTE, 60.0))
+    assert decisions_api.anonymous_reads.max_events == 120
+    assert decisions_api.anonymous_reads.window_seconds == 60.0
+    monkeypatch.setattr(ratelimit, "time", SimpleNamespace(monotonic=lambda: 100.0))
+    monkeypatch.setattr(decisions_api, "anonymous_reads", SlidingWindowLimiter(2, 60.0))
     fresh = TestClient(app)
     url = f"{ROUTE}/orders?workspace_id=public-demo"
-    for _ in range(ANONYMOUS_READS_PER_MINUTE):
-        assert fresh.get(url).status_code == 200
+    assert fresh.get(url).status_code == 200
+    assert fresh.get(url).status_code == 200
     limited = fresh.get(url)
     assert limited.status_code == 429
     assert limited.json()["code"] == "RATE_LIMITED"
     assert int(limited.headers["retry-after"]) >= 1
+    assert TestClient(app, client=("other-client", 50000)).get(url).status_code == 200
 
     # A signed-in caller reading the same workspace is not counted against the anonymous budget.
     name = "reader-" + uid()
