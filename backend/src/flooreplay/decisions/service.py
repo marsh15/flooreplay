@@ -20,7 +20,7 @@ from flooreplay.decisions import facts as fact_rules
 from flooreplay.decisions import snapshot as snapshots
 from flooreplay.decisions.compare import compare_cases
 from flooreplay.decisions.expectations import Expectation, evaluate_expectation
-from flooreplay.decisions.gate import CoverageDecl
+from flooreplay.decisions.gate import CoverageDecl, GateResult
 from flooreplay.decisions.models import (
     CaseExpectation,
     DecisionCase,
@@ -316,26 +316,36 @@ def snapshot_at(session: Session, workspace_id: str, cutoff: datetime) -> snapsh
     return snapshots.snapshot_at(load_facts(session, workspace_id, known_by=cutoff), cutoff)
 
 
-def load_coverage(session: Session, workspace_id: str, cutoff: datetime) -> dict[str, CoverageDecl]:
+def load_coverage(
+    session: Session, workspace_id: str, cutoff: datetime, *, artifact_id: str | None = None
+) -> dict[str, CoverageDecl]:
     """What each stock export known by `cutoff` declares it covers, keyed by artifact id.
 
     The gate needs this to tell a known zero from an unknown stock level. An artifact that
-    was learned after the cutoff is never used, so a replay cannot see the future. A stored
-    declaration that does not parse is left out: the gate then treats the quality as
-    uncovered, which is the safe direction.
+    was learned after the cutoff is never used. A live replay also waits until all the export's
+    fact rows are known, so an in-flight import cannot turn an unknown quantity into zero.
+    Reconstruction can request the exact declaration an older replay used.
     """
-    rows = session.scalars(
-        select(DecisionSourceArtifact).where(
-            DecisionSourceArtifact.workspace_id == workspace_id,
-            DecisionSourceArtifact.known_at <= cutoff,
+    query = select(DecisionSourceArtifact.id, DecisionSourceArtifact.coverage).where(
+        DecisionSourceArtifact.workspace_id == workspace_id,
+        DecisionSourceArtifact.known_at <= cutoff,
+        DecisionSourceArtifact.profile == SourceProfile.ERP_FABRIC_STOCK.value,
+    )
+    if artifact_id is None:
+        newer_rows = select(FactRow.id).where(
+            FactRow.workspace_id == workspace_id,
+            FactRow.artifact_id == DecisionSourceArtifact.id,
+            FactRow.known_at > cutoff,
         )
-    ).all()
+        query = query.where(~newer_rows.exists())
+    else:
+        query = query.where(DecisionSourceArtifact.id == artifact_id)
     covered: dict[str, CoverageDecl] = {}
-    for row in rows:
-        if not row.coverage:
+    for source_id, declaration in session.execute(query):
+        if not declaration:
             continue
         try:
-            covered[row.id] = CoverageDecl.model_validate(row.coverage)
+            covered[source_id] = CoverageDecl.model_validate(declaration)
         except ValidationError:
             continue
     return covered
@@ -369,6 +379,7 @@ def _find_evaluation(
             DecisionEvaluation.policy_digest == result.policy_digest,
             DecisionEvaluation.engine_version == result.engine_version,
             DecisionEvaluation.snapshot_digest == result.snapshot_digest,
+            DecisionEvaluation.decision_digest == result.decision_digest,
         )
     )
 
@@ -440,6 +451,25 @@ def evaluate_order(
     return row
 
 
+def _decision_retry(session: Session, attempted: DecisionRecord) -> DecisionRecord | None:
+    if attempted.idempotency_key is None:
+        return None
+    existing = session.scalar(
+        select(DecisionRecord).where(
+            DecisionRecord.workspace_id == attempted.workspace_id,
+            DecisionRecord.actor == attempted.actor,
+            DecisionRecord.idempotency_key == attempted.idempotency_key,
+        )
+    )
+    if existing is not None and (
+        existing.evaluation_id != attempted.evaluation_id
+        or existing.decision != attempted.decision
+        or existing.reason != attempted.reason
+    ):
+        raise ServiceError("IDEMPOTENCY_CONFLICT", "This key was used for a different decision", 409)
+    return existing
+
+
 def record_decision(
     session: Session,
     workspace_id: str,
@@ -447,12 +477,15 @@ def record_decision(
     decision: Recommendation,
     reason: str,
     actor: str,
+    *,
+    idempotency_key: str | None = None,
 ) -> DecisionRecord:
     """Append a human final decision against a stored evaluation.
 
     Nothing is auto-accepted: a decision that differs from the engine outcome is an override,
     and an override needs a reason (the same text is stored as `override_reason`). An ACCEPT
-    over a NEEDS_REVIEW recommendation is such an override.
+    over a NEEDS_REVIEW recommendation is such an override. A caller may reuse a key
+    to retry the same decision, even after other decisions have been recorded.
     """
     evaluation = _load_evaluation(session, workspace_id, evaluation_id)
     recommended = Recommendation(evaluation.outcome)
@@ -482,13 +515,20 @@ def record_decision(
         reason=reason,
         override_reason=reason if override else None,
         actor=actor,
+        idempotency_key=idempotency_key,
         created_at=db_now(session),
     )
+    existing = _decision_retry(session, row)
+    if existing is not None:
+        return existing
     try:
         with session.begin_nested():
             session.add(row)
             session.flush()
     except IntegrityError as exc:
+        existing = _decision_retry(session, row)
+        if existing is not None:
+            return existing
         raise ServiceError("DECISION_REJECTED", "decision violates a stored-data constraint", 409) from exc
     return row
 
@@ -503,7 +543,17 @@ def reconstruct(session: Session, workspace_id: str, evaluation_id: str) -> Reco
     policy = PolicyDocument.model_validate(evaluation.policy)
     policy_matches = policy_digest(policy) == evaluation.policy_digest
     snapshot = snapshot_at(session, workspace_id, evaluation.cutoff)
-    coverage = load_coverage(session, workspace_id, evaluation.cutoff)
+    # The stored gate names the only coverage declaration the replay used. Older replays
+    # that ignored coverage recorded null, so they can be reproduced with no declaration.
+    coverage: dict[str, CoverageDecl] = {}
+    try:
+        used = GateResult.model_validate(evaluation.result.get("gate")).coverage_used
+    except ValidationError:
+        coverage_matches = False
+    else:
+        if used is not None:
+            coverage = load_coverage(session, workspace_id, evaluation.cutoff, artifact_id=used.artifact_id)
+        coverage_matches = used is None or used.artifact_id in coverage
     result = replay(snapshot, evaluation.order_id, policy, coverage)
     snapshot_matches = result.snapshot_digest == evaluation.snapshot_digest
     decision_matches = result.decision_digest == evaluation.decision_digest
@@ -513,7 +563,7 @@ def reconstruct(session: Session, workspace_id: str, evaluation_id: str) -> Reco
         recomputed_decision_digest=result.decision_digest,
         snapshot_matches=snapshot_matches,
         policy_matches=policy_matches,
-        matches=policy_matches and snapshot_matches and decision_matches,
+        matches=policy_matches and snapshot_matches and coverage_matches and decision_matches,
         result=result,
     )
 

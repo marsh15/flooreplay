@@ -7,7 +7,9 @@ workspace is only read here, never written.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,13 +25,14 @@ from decisions.test_api import (
     seed_world,
     uid,
 )
-from decisions.worlds import AS_OF, ERP_ARTIFACT, ready_world
+from decisions.worlds import AS_OF, ERP_ARTIFACT, lot_fact, ready_world
 from flooreplay.api import app
 from flooreplay.db import session_scope
 from flooreplay.decisions import service
-from flooreplay.decisions.models import DecisionSourceArtifact
+from flooreplay.decisions.models import DecisionEvaluation, DecisionSourceArtifact
 from flooreplay.decisions.policy import DEFAULT_POLICY_V1, policy_digest
-from flooreplay.decisions.types import FactKind
+from flooreplay.decisions.replay import replay
+from flooreplay.decisions.types import FactKind, Recommendation
 
 CUTOFF = "2026-03-02T09:00:00%2B00:00"
 DEFAULT_DIGEST = policy_digest(DEFAULT_POLICY_V1)
@@ -179,7 +182,7 @@ def test_timeline_lists_what_became_known_and_when() -> None:
     assert timeline.status_code == 200, timeline.text
     body = timeline.json()
     assert body["knowledge_times"] == sorted(set(body["knowledge_times"]))
-    assert KNOWN_AT.strftime("%Y-%m-%dT%H:%M:%S") in body["knowledge_times"][0]
+    assert body["knowledge_times"][0] == KNOWN_AT.isoformat().replace("+00:00", "Z")
     ids = {event["fact_id"] for event in body["events"]}
     assert "w-order" in ids
     first = body["events"][0]
@@ -187,6 +190,7 @@ def test_timeline_lists_what_became_known_and_when() -> None:
     assert first["summary"]
     times = [event["known_at"] for event in body["events"]]
     assert times == sorted(times)
+    assert set(times) == set(body["knowledge_times"])
     assert owner.get(f"{ROUTE}/orders/NOPE/timeline?workspace_id={ws}").status_code == 404
 
 
@@ -244,6 +248,7 @@ def test_stored_coverage_lets_a_known_zero_colour_through_the_gate() -> None:
     ws = owner_workspace(owner)
     world = ready_world().without(entity_key="lot:LOT-W1")
     declared = {"profile": "erp_fabric_stock", "as_of": AS_OF.isoformat(), "qualities": ["SJ180"]}
+    cutoff = datetime(2026, 3, 2, 9, tzinfo=UTC)
     with session_scope() as session:
         session.add(
             DecisionSourceArtifact(
@@ -261,6 +266,26 @@ def test_stored_coverage_lets_a_known_zero_colour_through_the_gate() -> None:
             )
         )
         service.append_facts(session, world.facts, workspace_id=ws, trusted_known_at=KNOWN_AT)
+        # A replay stored before the gate began loading published coverage.
+        old_result = replay(service.snapshot_at(session, ws, cutoff), "O1", DEFAULT_POLICY_V1)
+        old = DecisionEvaluation(
+            workspace_id=ws,
+            order_id="O1",
+            cutoff=cutoff,
+            policy_digest=old_result.policy_digest,
+            policy=DEFAULT_POLICY_V1.model_dump(mode="json"),
+            engine_version=old_result.engine_version,
+            snapshot_digest=old_result.snapshot_digest,
+            decision_digest=old_result.decision_digest,
+            outcome=old_result.recommendation.outcome.value,
+            result=old_result.model_dump(mode="json"),
+        )
+        session.add(old)
+        session.flush()
+        old_id = old.id
+        service.record_decision(
+            session, ws, old_id, Recommendation.NEEDS_REVIEW, "Stock coverage unconfirmed.", "reviewer"
+        )
 
     view = owner.get(f"{ROUTE}/orders/O1?workspace_id={ws}&cutoff={CUTOFF}").json()
     assert view["gate"]["state"] == "READY"
@@ -268,18 +293,70 @@ def test_stored_coverage_lets_a_known_zero_colour_through_the_gate() -> None:
     white = [c for c in view["constraints"] if c["constraint"] == "FABRIC" and "WHITE" in c["subject"]]
     assert white and white[0]["status"] == "FAIL"
 
-    # The stored evaluation replays to the same digest, so coverage is part of reconstruction.
+    assert view["records"] == []
+    old_detail = owner.get(f"{ROUTE}/evaluations/{old_id}?workspace_id={ws}").json()
+    assert old_detail["reconstruction"]["matches"] is True
+    assert old_detail["reconstruction"]["result"]["gate"]["state"] == "INCOMPLETE"
+    assert [record["reason"] for record in old_detail["records"]] == ["Stock coverage unconfirmed."]
+
     evaluation = owner.post(f"{ROUTE}/evaluate?workspace_id={ws}", json=evaluate_body()).json()
+    assert evaluation["id"] != old_id
     detail = owner.get(f"{ROUTE}/evaluations/{evaluation['id']}?workspace_id={ws}").json()
     assert detail["reconstruction"]["matches"] is True
     assert evaluation["decision_digest"] == view["decision_digest"]
+    repeat = owner.post(f"{ROUTE}/evaluate?workspace_id={ws}", json=evaluate_body())
+    assert repeat.json()["id"] == evaluation["id"]
 
 
-def test_coverage_not_yet_known_at_the_cutoff_is_not_used() -> None:
+def test_recording_rejects_a_changed_replay_and_deduplicates_retries() -> None:
+    owner, _ = client_for("owner")
+    ws = owner_workspace(owner)
+    seed_world(ws)
+    order = f"{ROUTE}/orders/O1"
+    view = owner.get(f"{order}?workspace_id={ws}&cutoff={CUTOFF}").json()
+    path = f"{order}/records?workspace_id={ws}"
+    body = {
+        "cutoff": view["cutoff"],
+        "policy_digest": view["policy"]["digest"],
+        "decision_digest": view["decision_digest"],
+        "final_outcome": "ACCEPT",
+        "reason": "Original decision",
+        "idempotency_key": str(uuid4()),
+    }
+
+    stale = owner.post(path, json={**body, "decision_digest": "sha256:" + "0" * 64})
+    assert stale.status_code == 409
+    assert stale.json()["code"] == "REPLAY_CHANGED"
+    assert owner.get(f"{ROUTE}/orders?workspace_id={ws}").json()["items"][0]["latest"] is None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, duplicate = pool.map(lambda _: owner.post(path, json=body), range(2))
+    assert first.status_code == 200, first.text
+    assert duplicate.status_code == 200, duplicate.text
+    assert duplicate.json()["id"] == first.json()["id"]
+    revision = owner.post(path, json={
+        **body,
+        "reason": "Updated decision",
+        "idempotency_key": str(uuid4()),
+    })
+    assert revision.status_code == 200, revision.text
+    retry = owner.post(path, json=body)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["id"] == first.json()["id"]
+    conflict = owner.post(path, json={**body, "reason": "Another decision"})
+    assert conflict.status_code == 409
+    assert conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    records = owner.get(f"{order}?workspace_id={ws}&cutoff={CUTOFF}").json()["records"]
+    assert [record["id"] for record in records] == [first.json()["id"], revision.json()["id"]]
+
+
+@pytest.mark.parametrize("artifact_visible", [False, True])
+def test_coverage_waits_for_the_whole_export(artifact_visible: bool) -> None:
     owner, _ = client_for("owner")
     ws = owner_workspace(owner)
     world = ready_world().without(entity_key="lot:LOT-W1")
     declared = {"profile": "erp_fabric_stock", "as_of": AS_OF.isoformat(), "qualities": ["SJ180"]}
+    later = datetime(2026, 3, 2, 12, tzinfo=UTC)
     with session_scope() as session:
         session.add(
             DecisionSourceArtifact(
@@ -290,16 +367,25 @@ def test_coverage_not_yet_known_at_the_cutoff_is_not_used() -> None:
                 raw_bytes=b"x",
                 raw_digest="sha256:" + "0" * 64,
                 as_of=AS_OF,
-                known_at=datetime(2026, 3, 2, 12, 0, tzinfo=UTC),  # learned after the cutoff
+                known_at=KNOWN_AT if artifact_visible else later,
                 coverage=declared,
                 idempotency_key=uid(),
                 preview_digest="sha256:" + "1" * 64,
             )
         )
         service.append_facts(session, world.facts, workspace_id=ws, trusted_known_at=KNOWN_AT)
+        if artifact_visible:
+            service.append_fact(
+                session, lot_fact("late-stock-row", "LOT-LATE", "NAVY", "1"),
+                workspace_id=ws, trusted_known_at=later,
+            )
     view = owner.get(f"{ROUTE}/orders/O1?workspace_id={ws}&cutoff={CUTOFF}").json()
     assert view["gate"]["state"] == "INCOMPLETE"
     assert view["gate"]["coverage_used"] is None
+    complete = owner.get(
+        f"{ROUTE}/orders/O1", params={"workspace_id": ws, "cutoff": later.isoformat()}
+    ).json()
+    assert complete["gate"]["coverage_used"]["artifact_id"] == ERP_ARTIFACT
 
 
 def test_the_public_demo_workspace_is_readable_without_signing_in() -> None:

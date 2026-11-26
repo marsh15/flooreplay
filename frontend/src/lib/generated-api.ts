@@ -1851,6 +1851,8 @@ export interface components {
         EvaluationDetail: {
             evaluation: components["schemas"]["EvaluationView"];
             reconstruction: components["schemas"]["Reconstruction"];
+            /** Records */
+            records: components["schemas"]["RecordedDecision"][];
         };
         /** EvaluationView */
         EvaluationView: {
@@ -2673,12 +2675,16 @@ export interface components {
             cutoff: string;
             /** Policy Digest */
             policy_digest: string;
+            /** Decision Digest */
+            decision_digest?: string | null;
             final_outcome: components["schemas"]["Recommendation"];
             /**
              * Reason
              * @default
              */
             reason: string;
+            /** Idempotency Key */
+            idempotency_key?: string | null;
         };
         /** RecordRequest */
         RecordRequest: {
@@ -2688,6 +2694,8 @@ export interface components {
              * @default
              */
             reason: string;
+            /** Idempotency Key */
+            idempotency_key?: string | null;
         };
         /** RecordedDecision */
         RecordedDecision: {

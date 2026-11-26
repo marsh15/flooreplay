@@ -21,7 +21,7 @@ To record decisions or adopt a policy yourself, sign in as an owner and load the
 - **A gate before arithmetic.** READY, STALE, INCOMPLETE or CONFLICTING, with every finding kept. Freshness is judged at the cutoff, never the wall clock.
 - **Six constraints.** Fabric per colour, safety stock, trims per item, sewing capacity, capped overtime and the approval threshold return PASS, FAIL or NOT_EVALUATED with their ordered steps.
 - **A recommendation, not a decision.** ACCEPT, ACCEPT_WITH_CONDITIONS, DECLINE or NEEDS_REVIEW. Anything uncertain needs review. A person records the final outcome and a reason; overrides are kept.
-- **Replay.** `(facts known at a cutoff, policy, engine version) → decision` is a pure function with a stable digest.
+- **Replay.** `(facts and stock coverage known at a cutoff, policy, engine version) → decision` is a pure function with a stable digest.
 - **No model in the decision.** Optional note extraction only proposes structured signals; deterministic checks verify each one and failures go to review.
 
 Read [PRODUCT.md](PRODUCT.md) for scope and [ARCHITECTURE.md](ARCHITECTURE.md) for modules and guarantees.

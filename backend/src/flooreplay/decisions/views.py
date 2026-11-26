@@ -172,24 +172,25 @@ def _reviewer(session: Session, actor: str) -> str:
     return account.display_name if account is not None and account.display_name else actor
 
 
+def recorded_decision(session: Session, row: DecisionRecord) -> RecordedDecision:
+    return RecordedDecision(
+        id=row.id,
+        recorded_at=_utc(row.created_at),
+        reviewer=_reviewer(session, row.actor),
+        engine_outcome=Recommendation(row.recommended_outcome),
+        final_outcome=Recommendation(row.decision),
+        reason=row.reason,
+        override=row.override,
+    )
+
+
 def recorded_decisions(session: Session, workspace_id: str, evaluation_id: str) -> list[RecordedDecision]:
     rows = session.scalars(
         select(DecisionRecord)
         .where(DecisionRecord.workspace_id == workspace_id, DecisionRecord.evaluation_id == evaluation_id)
         .order_by(DecisionRecord.created_at, DecisionRecord.id)
     ).all()
-    return [
-        RecordedDecision(
-            id=row.id,
-            recorded_at=_utc(row.created_at),
-            reviewer=_reviewer(session, row.actor),
-            engine_outcome=Recommendation(row.recommended_outcome),
-            final_outcome=Recommendation(row.decision),
-            reason=row.reason,
-            override=row.override,
-        )
-        for row in rows
-    ]
+    return [recorded_decision(session, row) for row in rows]
 
 
 def decision_view(
@@ -255,10 +256,10 @@ def timeline(session: Session, workspace_id: str, order_id: str) -> Timeline:
     chosen = sorted((f for f in known if f.id in shown), key=lambda f: (f.known_at, f.id))
     chosen = chosen[-TIMELINE_EVENT_LIMIT:]
     return Timeline(
-        knowledge_times=sorted({fact.known_at for fact in chosen}),
+        knowledge_times=sorted({_utc(fact.known_at) for fact in chosen}),
         events=[
             TimelineEvent(
-                known_at=fact.known_at,
+                known_at=_utc(fact.known_at),
                 fact_id=fact.id,
                 kind=fact.kind,
                 entity_key=fact.entity_key,

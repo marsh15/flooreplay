@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import UUID4, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -52,8 +52,10 @@ class OrderList(BaseModel):
 class RecordForOrderRequest(BaseModel):
     cutoff: datetime
     policy_digest: str = Field(min_length=1, max_length=128)
+    decision_digest: str | None = Field(default=None, min_length=1, max_length=128)
     final_outcome: Recommendation
     reason: str = Field(default="", max_length=2000)
+    idempotency_key: UUID4 | None = None
 
 
 class SnapshotView(BaseModel):
@@ -83,11 +85,13 @@ class EvaluationView(BaseModel):
 class EvaluationDetail(BaseModel):
     evaluation: EvaluationView
     reconstruction: service.Reconstruction
+    records: list[views.RecordedDecision]
 
 
 class RecordRequest(BaseModel):
     decision: Recommendation
     reason: str = Field(default="", max_length=2000)
+    idempotency_key: UUID4 | None = None
 
 
 class DecisionRecordView(BaseModel):
@@ -360,12 +364,15 @@ def install_decisions_routes(app: FastAPI, limit_public_execution: Callable[[Req
                 raise ServiceError("ORDER_UNKNOWN", "order not found in this workspace", 404)
             policy = service.resolve_policy(session, workspace_id, body.policy_digest)
             evaluation = service.evaluate_order(session, workspace_id, order_id, cut, policy)
+            if body.decision_digest is not None and body.decision_digest != evaluation.decision_digest:
+                raise ServiceError(
+                    "REPLAY_CHANGED", "The replay changed. Reload the order before recording.", 409
+                )
             row = service.record_decision(
-                session, workspace_id, evaluation.id, body.final_outcome, body.reason, actor=user.id
+                session, workspace_id, evaluation.id, body.final_outcome, body.reason, actor=user.id,
+                idempotency_key=str(body.idempotency_key) if body.idempotency_key else None,
             )
-            return next(
-                item for item in views.recorded_decisions(session, workspace_id, evaluation.id) if item.id == row.id
-            )
+            return views.recorded_decision(session, row)
 
     @app.get(prefix + "/snapshot", response_model=SnapshotView)
     def get_snapshot(
@@ -391,7 +398,7 @@ def install_decisions_routes(app: FastAPI, limit_public_execution: Callable[[Req
         workspace_id: WorkspaceQuery,
         _limits: None = Depends(limit_public_execution),
     ) -> EvaluationView:
-        # Idempotent: the same order, cutoff and policy return the stored evaluation (200).
+        # Idempotent: the same replay returns the stored evaluation (200).
         _readable(request, workspace_id)
         cut = _aware(body.cutoff)
         with session_scope() as session:
@@ -415,6 +422,7 @@ def install_decisions_routes(app: FastAPI, limit_public_execution: Callable[[Req
             return EvaluationDetail(
                 evaluation=_evaluation_view(row),
                 reconstruction=service.reconstruct(session, ws, evaluation_id),
+                records=views.recorded_decisions(session, ws, evaluation_id),
             )
 
     @app.post(prefix + "/evaluations/{evaluation_id}/record", response_model=DecisionRecordView)
@@ -429,7 +437,8 @@ def install_decisions_routes(app: FastAPI, limit_public_execution: Callable[[Req
         with session_scope() as session:
             _member(session, user, workspace_id)
             row = service.record_decision(
-                session, workspace_id, evaluation_id, body.decision, body.reason, actor=user.id
+                session, workspace_id, evaluation_id, body.decision, body.reason, actor=user.id,
+                idempotency_key=str(body.idempotency_key) if body.idempotency_key else None,
             )
             return _record_view(row)
 

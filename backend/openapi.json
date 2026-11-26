@@ -5135,12 +5135,20 @@
           },
           "reconstruction": {
             "$ref": "#/components/schemas/Reconstruction"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/RecordedDecision"
+            },
+            "type": "array",
+            "title": "Records"
           }
         },
         "type": "object",
         "required": [
           "evaluation",
-          "reconstruction"
+          "reconstruction",
+          "records"
         ],
         "title": "EvaluationDetail"
       },
@@ -7385,6 +7393,19 @@
             "minLength": 1,
             "title": "Policy Digest"
           },
+          "decision_digest": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Digest"
+          },
           "final_outcome": {
             "$ref": "#/components/schemas/Recommendation"
           },
@@ -7393,6 +7414,18 @@
             "maxLength": 2000,
             "title": "Reason",
             "default": ""
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid4"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
           }
         },
         "type": "object",
@@ -7413,6 +7446,18 @@
             "maxLength": 2000,
             "title": "Reason",
             "default": ""
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid4"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
           }
         },
         "type": "object",

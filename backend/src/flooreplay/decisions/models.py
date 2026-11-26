@@ -128,8 +128,8 @@ _OUTCOME_LITERALS = _literals(Recommendation)
 class DecisionEvaluation(Base):
     """A stored replay: the snapshot cutoff, the policy that was used, and the full result.
 
-    Unique on the replay key, so the same inputs always map to the same row. `policy` is kept
-    so `reconstruct` can replay without any other source.
+    Unique on the replay key, including the decision digest. The stored policy and the
+    coverage reference in the result let reconstruction use the original replay inputs.
     """
 
     __tablename__ = "decision_evaluations"
@@ -141,6 +141,7 @@ class DecisionEvaluation(Base):
             "policy_digest",
             "engine_version",
             "snapshot_digest",
+            "decision_digest",
             name="uq_decision_evaluations_replay_key",
         ),
         # Lets decision_records reference the stored outcome, so a record cannot misstate it.
@@ -195,6 +196,7 @@ class DecisionRecord(Base):
         ),
         CheckConstraint("btrim(reason) <> ''", name="ck_decision_records_reason"),
         CheckConstraint("btrim(actor) <> ''", name="ck_decision_records_actor"),
+        UniqueConstraint("workspace_id", "actor", "idempotency_key", name="uq_decision_records_retry_key"),
         Index("ix_decision_records_workspace_evaluation", "workspace_id", "evaluation_id"),
     )
 
@@ -207,6 +209,7 @@ class DecisionRecord(Base):
     reason: Mapped[str] = mapped_column(Text)
     override_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     actor: Mapped[str] = mapped_column(String(200))
+    idempotency_key: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

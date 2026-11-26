@@ -86,7 +86,7 @@ def _rejected(session: Session, statement: str, params: dict[str, Any]) -> str:
 
 
 def test_schema_head_names_this_migration() -> None:
-    assert SCHEMA_HEAD == "20261024_decisions_review"
+    assert SCHEMA_HEAD == "20261126_decision_replay_keys"
 
 
 def test_evaluation_is_idempotent_for_the_same_inputs(session: Session, workspace: str) -> None:
