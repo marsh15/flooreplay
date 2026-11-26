@@ -96,11 +96,11 @@ python3 scripts/deployment_smoke.py \
 
 The checks make no paid calls. They verify database readiness, JSON API responses, anonymous denial of paid endpoints, allowed and denied CORS preflight, and browser deep links.
 
-Then open the deployed app and check: sign in as owner; investigate a seeded incident; inspect citations; submit and review a proposal using the reviewer account; download its report; refresh a deep link; sign out. If you choose to run a paid generation, inspect the usage panel first, use one request identity, and confirm its receipt and ledger entry. Retry by that identity after a network interruption.
+Then open the deployed app and walk through POLO-221, including the stock conflict and QA resolution in the knowledge timeline. In a fresh private demo workspace, record a decision with a reason and adopt the candidate policy after acknowledging the regression. For the earlier incident workflow, inspect citations, submit and review a proposal, and download its report. Refresh a deep link and sign out. Optional paid generation has its own usage and receipt checks.
 
 ### Record authenticated and restart acceptance
 
-`scripts/hosted_acceptance.py` records a dated JSON receipt tied to the deployed commit. It always runs the public checks. With owner and reviewer credentials and a private workspace, it also checks:
+`scripts/hosted_acceptance.py` records a dated JSON receipt tied to the deployed commit. Its public stage checks the five seeded orders, POLO-221 before and after QA resolution, the timeline, the stored regression run, SPA deep links and the earlier incident demo. Provide a private workspace and both account credentials for the authenticated stage, which checks:
 
 - the owner and reviewer roles
 - private workspace membership

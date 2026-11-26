@@ -53,6 +53,10 @@ class NoRedirectFetch(unittest.TestCase):
         self.origin_routes = {
             '/ok': (200, JSON, b'{"status": "ready"}'),
             '/denied': (401, JSON, b'{"code": "UNAUTHORIZED"}'),
+            '/orders/POLO-221/timeline': (
+                200, {'Content-Type': 'text/html'}, b'<!doctype html><div id="root"></div>',
+            ),
+            '/missing-spa': (200, {'Content-Type': 'text/html'}, b'<!doctype html><h1>Fallback</h1>'),
             '/same-redirect': (302, {'Location': '/landing'}, b''),
             '/cross-redirect': (302, {'Location': self.destination_url + '/landing'}, b''),
             '/html-redirect': (302, {'Location': self.destination_url + '/landing'}, b'<html>Moved</html>'),
@@ -130,6 +134,34 @@ class NoRedirectFetch(unittest.TestCase):
         report = json.dumps(self.checks)
         self.assertNotIn('dummy-owner-secret', report)
         self.assertNotIn('dummy-session-token', report)
+
+    def test_spa_delivery_checks_the_application_shell(self):
+        self.fetch('timeline', self.origin_url + '/orders/POLO-221/timeline', spa=True)
+        self.assertTrue(self.checks[-1]['passed'])
+        self.fetch('fallback', self.origin_url + '/missing-spa', spa=True)
+        self.assertFalse(self.checks[-1]['passed'])
+        self.assertEqual(self.checks[-1]['failure_category'], 'SPA_SHELL_MISSING')
+
+
+class AcceptanceStages(unittest.TestCase):
+    def test_missing_order_demo_fails_the_semantic_checks(self):
+        checks = []
+        hosted_acceptance.order_demo_checks('https://api.example.com/api/v1', lambda *_: None, checks)
+        self.assertEqual(len(checks), 5)
+        self.assertFalse(any(check['passed'] for check in checks))
+
+    def test_requested_private_acceptance_requires_both_accounts(self):
+        with (
+            patch.object(hosted_acceptance, 'public_checks', return_value=('build', None)),
+            patch.object(hosted_acceptance, 'credentials', side_effect=[('owner', 'password'), None]),
+            patch.object(hosted_acceptance, 'authenticated') as authenticated,
+        ):
+            receipt = hosted_acceptance.run(
+                'https://api.example.com/api/v1', 'https://app.example.com', 'build', workspace='private-test'
+            )
+        authenticated.assert_not_called()
+        self.assertEqual(receipt['status'], 'AUTHENTICATED_CHECKS_FAILED')
+        self.assertEqual(receipt['checks'][-1]['failure_category'], 'OWNER_OR_REVIEWER_CREDENTIALS_MISSING')
 
 
 if __name__ == '__main__':

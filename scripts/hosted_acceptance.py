@@ -18,7 +18,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 CREDENTIALS = {
@@ -54,7 +54,7 @@ def credentials(role: str) -> tuple[str, str] | None:
 
 
 def make_fetch(api: str, checks: list[dict]) -> Fetch:
-    def fetch(label: str, url: str, expected: tuple[int, ...] = (200,), body: dict | None = None, token: str | None = None) -> dict | None:
+    def fetch(label: str, url: str, expected: tuple[int, ...] = (200,), body: dict | None = None, token: str | None = None, *, spa: bool = False) -> dict | None:
         start = time.perf_counter()
         headers = {'Content-Type': 'application/json'}
         if token:
@@ -74,7 +74,10 @@ def make_fetch(api: str, checks: list[dict]) -> Fetch:
                 item['failure_category'] = 'REDIRECT_REFUSED'
                 checks.append(item)
                 return None
-            result = json.loads(raw) if url.startswith(api) and raw else None
+            if spa and item['passed'] and b'<div id="root"' not in raw:
+                item['passed'] = False
+                item['failure_category'] = 'SPA_SHELL_MISSING'
+            result = json.loads(raw) if not spa and url.startswith(api) and raw else None
             if isinstance(result, dict) and 'code' in result:
                 item['failure_category'] = result['code']
             checks.append(item)
@@ -94,15 +97,79 @@ def sign_in(fetch: Fetch, api: str, role: str) -> str | None:
     return token if isinstance(token, str) else None
 
 
+def object_list(response: dict | None, key: str) -> list[dict]:
+    value = (response or {}).get(key)
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def order_demo_checks(api: str, fetch: Fetch, checks: list[dict]) -> None:
+    """Verify the public order demo at its documented cutoffs using only GET requests."""
+    base = api + '/decisions'
+    workspace = {'workspace_id': 'public-demo'}
+    query = '?' + urlencode(workspace)
+    orders = object_list(fetch('public_order_list', base + '/orders' + query), 'items')
+    checks.append({
+        'check': 'public_synthetic_orders_seeded',
+        'passed': all(any(item.get('order_id') == order for item in orders)
+                      for order in ('POLO-221', 'POLO-222', 'POLO-223', 'POLO-224', 'POLO-225')),
+    })
+
+    order = base + '/orders/POLO-221'
+    for cutoff, gate, outcome in (
+        ('2026-10-22T05:30:00Z', 'CONFLICTING', 'NEEDS_REVIEW'),  # 11:00 IST, before QA
+        ('2026-10-22T07:30:00Z', 'READY', 'ACCEPT'),             # 13:00 IST, after QA
+    ):
+        replay = fetch('public_order_replay:' + gate, order + '?' + urlencode({**workspace, 'cutoff': cutoff})) or {}
+        observed_gate = replay.get('gate')
+        recommendation = replay.get('recommendation')
+        checks.append({
+            'check': 'public_order_outcome:' + gate,
+            'passed': replay.get('order_id') == 'POLO-221'
+            and replay.get('cutoff') == cutoff and replay.get('settled') is True
+            and isinstance(observed_gate, dict) and observed_gate.get('state') == gate
+            and isinstance(recommendation, dict) and recommendation.get('outcome') == outcome,
+        })
+
+    timeline = fetch('public_order_timeline', order + '/timeline' + query) or {}
+    times = timeline.get('knowledge_times')
+    events = object_list(timeline, 'events')
+    checks.append({
+        'check': 'public_order_timeline_contains_conflict_and_resolution',
+        'passed': isinstance(times, list) and all(
+            instant in times and any(event.get('fact_id') == fact_id and event.get('known_at') == instant
+                                     for event in events)
+            for fact_id, instant in (
+                ('note-L-221-shade', '2026-10-22T05:00:00Z'),
+                ('resolution-L-221', '2026-10-22T07:00:00Z'),
+            )
+        ),
+    })
+
+    runs = object_list(fetch('public_regression_runs', base + '/regression-runs' + query), 'items')
+    expected_cases = {'case-03-overtime-covers': 'REGRESSION', 'case-07-thin-safety-margin': 'FIXED'}
+    checks.append({
+        'check': 'public_complete_regression_run',
+        'passed': any(
+            run.get('complete') is True and len(cases) == 9 and all(
+                any(case.get('case_id') == case_id and case.get('classification') == classification
+                    for case in cases)
+                for case_id, classification in expected_cases.items()
+            )
+            for run in runs for cases in [object_list(run, 'cases')]
+        ),
+    })
+
+
 def public_checks(api: str, frontend: str, expected_build: str, fetch: Fetch, checks: list[dict]) -> tuple[str | None, str | None]:
     fetch('liveness', api + '/health/live')
     fetch('database_readiness', api + '/health/ready')
     capabilities = fetch('public_capabilities', api + '/capabilities') or {}
     build = capabilities.get('build_id')
     checks.append({'check': 'deployed_build_identity', 'passed': build == expected_build, 'observed_build': build, 'expected_build': expected_build})
+    order_demo_checks(api, fetch, checks)
     fetch('public_synthetic_library', api + '/incidents')
-    for route in ('/', '/incidents/INC-001?revision=2', '/evaluation'):
-        fetch('spa_delivery:' + route, frontend + route)
+    for route in ('/', '/orders/POLO-221/timeline', '/incidents/INC-001?revision=2', '/evaluation'):
+        fetch('spa_delivery:' + route, frontend + route, spa=True)
     for route, body in (
         ('/analyses/no-access/ai-runs', {'task': 'investigation', 'idempotency_key': 'acceptance-anonymous'}),
         ('/incidents/search/hybrid', {'query': 'synthetic', 'corpus_id': 'no-access', 'cutoff': '2026-10-01T00:00:00Z', 'idempotency_key': 'acceptance-anonymous'}),
@@ -190,15 +257,20 @@ def run(api: str, frontend: str, expected_build: str, workspace: str | None = No
     build, identity = public_checks(api, frontend, expected_build, fetch, checks)
     probe: dict = {}
     pending = PUBLIC_PENDING
+    stage = 'PUBLIC'
     if persisted is not None:
+        stage = 'RESTART_PERSISTENCE'
         verify_persisted(api, fetch, checks, persisted)
         pending = ['browser fallback/deep-link rendering']
-    elif workspace and credentials('owner') and credentials('reviewer'):
-        probe = authenticated(api, fetch, checks, workspace)
-        if not probe:
-            checks.append({'check': 'authenticated_stage', 'passed': False, 'failure_category': 'SIGN_IN_OR_CREATE_FAILED'})
-        pending = ['hosted restart persistence: restart the API, then rerun with --verify-persisted pointing at this report', 'browser fallback/deep-link rendering']
-    stage = 'RESTART_PERSISTENCE' if persisted is not None else 'AUTHENTICATED' if workspace and credentials('owner') else 'PUBLIC'
+    elif workspace:
+        stage = 'AUTHENTICATED'
+        if credentials('owner') and credentials('reviewer'):
+            probe = authenticated(api, fetch, checks, workspace)
+            if not probe:
+                checks.append({'check': 'authenticated_stage', 'passed': False, 'failure_category': 'SIGN_IN_OR_CREATE_FAILED'})
+            pending = ['hosted restart persistence: restart the API, then rerun with --verify-persisted pointing at this report', 'browser fallback/deep-link rendering']
+        else:
+            checks.append({'check': 'authenticated_stage', 'passed': False, 'failure_category': 'OWNER_OR_REVIEWER_CREDENTIALS_MISSING'})
     passed = all(item['passed'] for item in checks)
     return {
         'observed_at_utc': datetime.now(UTC).isoformat(), 'api_url': api, 'frontend_url': frontend,

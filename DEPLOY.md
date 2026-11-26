@@ -1,6 +1,6 @@
 # Deployment and operations
 
-The recommended deployment is the Vercel frontend, a Render API, and Neon PostgreSQL with pgvector. Start with [DEPLOY_VERCEL.md](DEPLOY_VERCEL.md). Historical public-hosted checks are recorded in the release evidence; acceptance of the current release remains pending. Configure the server OpenAI key and hosting URLs before verifying its hosted behavior. Local Docker image builds and Compose configuration were verified before the final review fixes. Complete container startup remains blocked by a local Docker containerd metadata input/output error. The native application workflow is verified separately.
+The recommended deployment is the Vercel frontend, a Render API, and Neon PostgreSQL with pgvector. Start with [DEPLOY_VERCEL.md](DEPLOY_VERCEL.md). See [RELEASE_STATUS.md](RELEASE_STATUS.md) for the latest local and hosted verification. The order demo runs without provider keys. Configure a server key only when enabling the optional generation features.
 
 ## Run the local stack
 
@@ -50,7 +50,7 @@ The integration harness refuses database names that do not end in `_test`. It de
 
 For browser tests, create an owner in this test database, start the API on port 8000, and run Playwright with `E2E_USERNAME` and `E2E_PASSWORD` set. The browser session token stays in memory. Playwright starts Vite on port 5173. Use the fresh test account, not an owner account from the working database.
 
-The GitHub Actions workflow repeats lint/type/build checks, fresh migration, seed twice, backend integration tests, dataset validation, generated API/report consistency, frontend dependency audit, and browser tests. It supplies no OpenAI key and makes no paid calls. Branch-protection enforcement must be configured in the hosting repository; no remote is currently configured for this checkout.
+The GitHub Actions workflow repeats lint, type and build checks, fresh migration, two seed runs, backend integration tests, dataset validation, generated API and report consistency, dependency audits, and browser tests. It runs without provider keys. Configure branch protection in the hosting repository.
 
 ## Render and Neon setup
 
@@ -72,7 +72,7 @@ Run the read-only checks using actual deployment URLs:
 python3 scripts/deployment_smoke.py --api https://YOUR-API.onrender.com/api/v1 --frontend https://YOUR-PROJECT.vercel.app
 ```
 
-These checks prove database readiness, anonymous reads, anonymous denial of paid endpoints, and SPA deep-link delivery. They do not claim real OpenAI evaluation. Complete authenticated sign-in, a budgeted generation and query embedding, citation inspection, proposal submit/review, new-evidence stale rejection, export, restart persistence, exact-origin CORS, and API-outage saved-report behavior in the browser. Record attempts, failures, provider request IDs, usage, and warm/cold timings. The staged paid evaluation must stop on a blocking defect and stay within its allocation.
+For the staged release receipt, use [the hosted acceptance procedure](DEPLOY_VERCEL.md#6-verify-the-actual-urls). It checks the deployed build, seeded order replays, knowledge timeline, stored regression run and SPA delivery. The full browser and authenticated workspace checks are separate stages.
 
 ## Backup, restore, and rollback
 
