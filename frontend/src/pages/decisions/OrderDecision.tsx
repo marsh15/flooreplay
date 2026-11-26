@@ -60,6 +60,8 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
     queryKey: [...queryPrefix, cutoff ?? 'latest', policy ?? 'adopted'],
     queryFn: () => getOrderDecision(orderId, { cutoff, policy }),
     enabled: Boolean(orderId),
+    refetchOnReconnect: Boolean(cutoff),
+    refetchOnWindowFocus: Boolean(cutoff),
   })
   const record = useMutation({
     mutationFn: (body: RecordDecisionBody) => recordDecision(orderId, body),
