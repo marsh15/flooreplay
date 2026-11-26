@@ -80,16 +80,46 @@ test('home lists order outcomes and the decision workbench exposes evidence', as
   expect(workbenchAxe.violations).toEqual([])
 })
 
-test('recording an override sends the exact replay cutoff and a trimmed reason', async ({
-  page,
-}) => {
-  let recordBody: Record<string, unknown> | undefined
+test('recording retries the same override and pins the replay that was shown', async ({ page }) => {
+  const attempts: Record<string, unknown>[] = []
   let records: unknown[] = []
   await page.route('**/api/v1/**', async (route) => {
-    const path = new URL(route.request().url()).pathname.replace('/api/v1/decisions', '')
-    if (path === '/orders/POLO-221') return route.fulfill({ json: { ...readyDecision, records } })
+    const url = new URL(route.request().url())
+    const path = url.pathname.replace('/api/v1/decisions', '')
+    if (path === '/api/v1/auth/login')
+      return route.fulfill({
+        json: {
+          token: 'mock-token',
+          user: { id: 'maya', username: 'maya', display_name: 'Maya', role: 'owner' },
+        },
+      })
+    if (path === '/api/v1/workspaces')
+      return route.fulfill({
+        json: {
+          items: [
+            { id: 'private-mock', name: 'Private workspace', role: 'owner', visibility: 'private' },
+          ],
+        },
+      })
+    if (path === '/orders')
+      return route.fulfill({
+        json: { items: orders.items.map((item) => ({ ...item, latest: null })) },
+      })
+    if (path === '/orders/POLO-221') {
+      const cutoff = url.searchParams.get('cutoff')
+      const replay =
+        cutoff === readyDecision.cutoff || attempts.length === 0
+          ? readyDecision
+          : { ...readyDecision, cutoff: '2026-10-22T05:30:01Z' }
+      return route.fulfill({
+        json: { ...replay, records: cutoff === readyDecision.cutoff ? records : [] },
+      })
+    }
     if (path === '/orders/POLO-221/records') {
-      recordBody = route.request().postDataJSON()
+      attempts.push(route.request().postDataJSON())
+      if (attempts.length === 1) {
+        return route.fulfill({ status: 503, json: { message: 'Recording response lost' } })
+      }
       records = [
         {
           id: 'record-1',
@@ -105,19 +135,35 @@ test('recording an override sends the exact replay cutoff and a trimmed reason',
     }
     return route.fulfill({ status: 503, json: { message: 'Unavailable in record test' } })
   })
-  await page.goto('/orders/POLO-221?cutoff=2026-10-22T05%3A30%3A00Z')
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByLabel('Username').fill('maya')
+  await page.getByLabel('Password').fill('mock-password')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByLabel('Workspace').selectOption('private-mock')
+  await page.getByRole('link', { name: 'POLO-221', exact: true }).click()
+  await expect(page).toHaveURL(/\/orders\/POLO-221$/)
   await page.getByLabel('Final decision').selectOption('DECLINE')
   await expect(page.getByText('Human override', { exact: true })).toBeVisible()
   await page.getByLabel('Reason for this decision').fill('  Fabric delayed  ')
-  await page.getByRole('button', { name: 'Record final decision' }).click()
+  const submit = page.getByRole('button', { name: 'Record final decision' })
+  await submit.click()
+  await expect(page.getByText('Recording response lost')).toBeVisible()
+  await submit.click()
   await expect
-    .poll(() => recordBody)
-    .toEqual({
-      cutoff: '2026-10-22T05:30:00Z',
-      policy_digest: 'policy-v1-abc',
-      final_outcome: 'DECLINE',
-      reason: 'Fabric delayed',
-    })
+    .poll(() => attempts)
+    .toEqual([
+      {
+        cutoff: '2026-10-22T05:30:00Z',
+        policy_digest: 'policy-v1-abc',
+        decision_digest: 'decision-ready-221',
+        final_outcome: 'DECLINE',
+        reason: 'Fabric delayed',
+        idempotency_key: expect.stringMatching(/^[a-f0-9-]{36}$/),
+      },
+      attempts[0],
+    ])
+  await expect(page).toHaveURL(/cutoff=2026-10-22T05%3A30%3A00Z&policy=policy-v1-abc/)
   await expect(page.getByRole('heading', { name: 'Recorded decisions' })).toBeVisible()
   await expect(page.getByText('Fabric delayed', { exact: true })).toBeVisible()
 })

@@ -28,6 +28,7 @@ test('an anonymous visitor walks the public demo', async ({ page }) => {
   await expect(page.locator('#recommendation').getByText('ACCEPT', { exact: true })).toBeVisible()
   await expect(page.getByText(/This replay is unsettled/)).toHaveCount(0)
   await expect(page.getByText(/signed-in account and a private workspace/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Record final decision' })).toHaveCount(0)
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
 
   // Scrub back in time: before the dyeing note it is READY, with the note it is CONFLICTING.
@@ -46,6 +47,14 @@ test('an anonymous visitor walks the public demo', async ({ page }) => {
   await expect(page).toHaveURL(/cutoff=2026-10-22T07%3A00%3A00Z/)
   await expect(page.getByText('Gate: READY')).toBeVisible()
   await expect(page.getByText(/dyeing|fabric qc/i).first()).toBeVisible()
+  await scrubber.press('Home')
+  await expect(page).toHaveURL(/cutoff=2026-10-22T03%3A30%3A00Z/)
+  await page.getByRole('button', { name: 'Open fact note-L-221-shade', exact: true }).click()
+  await expect(page).toHaveURL(/cutoff=2026-10-22T05%3A00%3A00Z/)
+  await expect(
+    page.getByRole('dialog').getByText('note-L-221-shade', { exact: true }).first(),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Close fact details' }).click()
 
   // The lab shows the stored regression run: one FIXED and one REGRESSION.
   await page.getByRole('link', { name: 'Replay lab' }).click()

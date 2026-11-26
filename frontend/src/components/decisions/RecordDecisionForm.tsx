@@ -59,6 +59,7 @@ export function RecordDecisionForm({
           value={reason}
           onChange={(event) => setReason(event.target.value)}
           required
+          maxLength={2000}
           aria-describedby="decision-reason-help"
         />
         <p id="decision-reason-help" className="mt-1 text-xs text-muted-foreground">

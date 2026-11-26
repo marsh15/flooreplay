@@ -51,6 +51,7 @@ export function Timeline() {
     [times, validCutoff],
   )
   const selectedTime = times[index]
+  const replayCutoff = validCutoff ?? selectedTime
   const decision = useQuery({
     queryKey: [
       'timeline-decision',
@@ -58,11 +59,11 @@ export function Timeline() {
       epoch,
       workspace,
       orderId,
-      validCutoff ?? selectedTime ?? 'latest',
+      replayCutoff ?? 'latest',
       policy ?? 'adopted',
     ],
-    queryFn: () => getOrderDecision(orderId, { cutoff: validCutoff ?? selectedTime, policy }),
-    enabled: Boolean(orderId && timeline.data && (validCutoff || selectedTime)),
+    queryFn: () => getOrderDecision(orderId, { cutoff: replayCutoff, policy }),
+    enabled: Boolean(orderId && timeline.data && replayCutoff),
   })
   function changeCutoff(nextIndex: number) {
     const next = times[nextIndex]
@@ -73,7 +74,7 @@ export function Timeline() {
     }
   }
   const decisionParams = new URLSearchParams()
-  if (validCutoff) decisionParams.set('cutoff', validCutoff)
+  if (replayCutoff) decisionParams.set('cutoff', replayCutoff)
   if (policy) decisionParams.set('policy', policy)
   const decisionQuery = decisionParams.size ? `?${decisionParams.toString()}` : ''
 
@@ -191,7 +192,11 @@ export function Timeline() {
                 <Button
                   variant="link"
                   className="h-auto px-0 py-1"
-                  onClick={() => setFactId(event.fact_id)}
+                  onClick={() => {
+                    if (replayCutoff && Date.parse(event.known_at) > Date.parse(replayCutoff))
+                      changeCutoff(times.indexOf(event.known_at))
+                    setFactId(event.fact_id)
+                  }}
                 >
                   Open fact {event.fact_id}
                 </Button>
@@ -203,7 +208,7 @@ export function Timeline() {
         )}
       </Section>
       <FactDrawer
-        factId={factId}
+        factId={decision.isPending ? null : factId}
         facts={decision.data?.facts ?? []}
         onClose={() => setFactId(null)}
       />

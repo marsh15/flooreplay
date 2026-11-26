@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/components/Auth'
@@ -12,8 +12,9 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { DEMO_WORKSPACE, useDecisionWorkspace } from '@/lib/decision-workspace'
 import { getOrderDecision, recordDecision } from '@/lib/decisions'
+import { ApiError } from '@/lib/http'
 import { formatInstant } from '@/lib/status'
-import type { Condition, Outcome } from '@/lib/decisions-types'
+import type { Condition, DecisionView, Outcome, RecordDecisionBody } from '@/lib/decisions-types'
 
 function isUtcIso(value: string | null): value is string {
   return Boolean(
@@ -33,45 +34,35 @@ function conditionText(condition: Condition) {
 
 export function OrderDecision() {
   const { orderId = '' } = useParams()
-  const [searchParams] = useSearchParams()
+  const workspace = useDecisionWorkspace()
+  return (
+    <OrderReplay
+      key={JSON.stringify([workspace, orderId])}
+      orderId={orderId}
+      workspace={workspace}
+    />
+  )
+}
+
+function OrderReplay({ orderId, workspace }: { orderId: string; workspace: string }) {
+  const [searchParams, setSearchParams] = useSearchParams()
   const requestedCutoff = searchParams.get('cutoff')
   const policy = searchParams.get('policy') ?? undefined
   const cutoff = isUtcIso(requestedCutoff) ? requestedCutoff : undefined
   const invalidCutoff = requestedCutoff !== null && cutoff === undefined
   const { user, epoch } = useAuth()
-  const workspace = useDecisionWorkspace()
   const queryClient = useQueryClient()
   const [factId, setFactId] = useState<string | null>(null)
-  const [message, setMessage] = useState('')
+  const [lastSaved, setLastSaved] = useState<{ digest: string; id: string } | null>(null)
+  const attempt = useRef<{ request: string; key: string } | null>(null)
+  const queryPrefix = ['order-decision', user?.id ?? 'public', epoch, workspace, orderId]
   const decision = useQuery({
-    queryKey: [
-      'order-decision',
-      user?.id ?? 'public',
-      epoch,
-      workspace,
-      orderId,
-      cutoff ?? 'latest',
-      policy ?? 'adopted',
-    ],
+    queryKey: [...queryPrefix, cutoff ?? 'latest', policy ?? 'adopted'],
     queryFn: () => getOrderDecision(orderId, { cutoff, policy }),
     enabled: Boolean(orderId),
   })
   const record = useMutation({
-    mutationFn: ({ finalOutcome, reason }: { finalOutcome: Outcome; reason: string }) => {
-      if (!decision.data) throw new Error('The decision is not available yet.')
-      return recordDecision(orderId, {
-        cutoff: decision.data.cutoff,
-        policy_digest: decision.data.policy.digest,
-        final_outcome: finalOutcome,
-        reason,
-      })
-    },
-    onSuccess: async () => {
-      setMessage('Final decision recorded with its reason.')
-      await queryClient.invalidateQueries({
-        queryKey: ['order-decision', user?.id ?? 'public', epoch, workspace, orderId],
-      })
-    },
+    mutationFn: (body: RecordDecisionBody) => recordDecision(orderId, body),
   })
   if (decision.isPending)
     return (
@@ -94,6 +85,44 @@ export function OrderDecision() {
       </Alert>
     )
   const view = decision.data
+  const canRecord = Boolean(user) && workspace !== DEMO_WORKSPACE
+  const savedId = lastSaved?.digest === view.decision_digest ? lastSaved.id : undefined
+  const replayChanged = record.error instanceof ApiError && record.error.code === 'REPLAY_CHANGED'
+  function submitDecision(finalOutcome: Outcome, reason: string) {
+    if (!canRecord || !view.settled || record.isPending) return
+    const body = {
+      cutoff: view.cutoff,
+      policy_digest: view.policy.digest,
+      decision_digest: view.decision_digest,
+      final_outcome: finalOutcome,
+      reason,
+    }
+    const request = JSON.stringify(body)
+    if (attempt.current?.request !== request)
+      attempt.current = { request, key: crypto.randomUUID() }
+    record.mutate(
+      { ...body, idempotency_key: attempt.current.key },
+      {
+        onSuccess: (saved) => {
+          attempt.current = null
+          const pinned = new URLSearchParams(searchParams)
+          pinned.set('cutoff', body.cutoff)
+          pinned.set('policy', body.policy_digest)
+          const replayKey = [...queryPrefix, body.cutoff, body.policy_digest]
+          queryClient.setQueryData<DecisionView>(replayKey, (previous = view) => {
+            if (previous.decision_digest !== body.decision_digest) return previous
+            return {
+              ...previous,
+              records: [...previous.records.filter((item) => item.id !== saved.id), saved],
+            }
+          })
+          setLastSaved({ digest: body.decision_digest, id: saved.id })
+          setSearchParams(pinned, { replace: true })
+          void queryClient.invalidateQueries({ queryKey: replayKey })
+        },
+      },
+    )
+  }
   const latestFactBySource = [
     ...new Map(
       [...view.facts]
@@ -238,25 +267,45 @@ export function OrderDecision() {
         title="Record the final decision"
         detail="A final outcome and a written reason are stored with the replay cutoff."
       >
-        {(!user || workspace === DEMO_WORKSPACE) && (
+        {!canRecord && (
           <Alert variant="info">
             Recording a decision needs a signed-in account and a private workspace. The public demo
             is read only.
           </Alert>
         )}
-        {record.isError && <Alert variant="destructive">{record.error.message}</Alert>}
-        <div className="max-w-2xl rounded-sm border border-border bg-card p-4">
-          <RecordDecisionForm
-            key={`${view.decision_digest}:${view.cutoff}`}
-            engineOutcome={view.recommendation.outcome}
-            onSubmit={(finalOutcome, reason) => {
-              setMessage('')
-              record.mutate({ finalOutcome, reason })
-            }}
-            busy={record.isPending}
-            success={message}
-          />
-        </div>
+        {canRecord && !view.settled && (
+          <Alert variant="info">Choose a settled cutoff to record a decision.</Alert>
+        )}
+        {canRecord && view.settled && (
+          <div className="max-w-2xl space-y-4 rounded-sm border border-border bg-card p-4">
+            {record.isError && (
+              <Alert variant="destructive">
+                {record.error.message}
+                {replayChanged && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      record.reset()
+                      void decision.refetch()
+                    }}
+                  >
+                    Reload replay
+                  </Button>
+                )}
+              </Alert>
+            )}
+            <RecordDecisionForm
+              key={`${view.decision_digest}:${view.cutoff}:${savedId ?? ''}`}
+              engineOutcome={view.recommendation.outcome}
+              onSubmit={submitDecision}
+              busy={record.isPending}
+              success={
+                savedId && record.isSuccess ? 'Final decision recorded with its reason.' : ''
+              }
+            />
+          </div>
+        )}
       </Section>
       {view.records.length > 0 && (
         <Section

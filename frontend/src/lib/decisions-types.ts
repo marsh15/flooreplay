@@ -118,8 +118,10 @@ export interface DecisionTimeline {
 export interface RecordDecisionBody {
   cutoff: string
   policy_digest: string
+  decision_digest: string
   final_outcome: Outcome
   reason: string
+  idempotency_key: string
 }
 
 export interface PolicySummary {
