@@ -1,10 +1,36 @@
 # Release status: FloorReplay 2.0 (order decisions)
 
+## 2026-11-26 completion update
+
+The order workbench now records against the decision digest it displays. An interrupted submission can reuse its key and retrieve the original record. Workbench links retain the saved cutoff and policy, public demo recording controls are hidden, and opening a later timeline fact moves to when that fact became known.
+
+Historical evaluations retain their original stock coverage and human records. A new replay waits for the full stock export to become visible before using its coverage. Timeline times are emitted in UTC so keyboard scrubbing works with non-UTC PostgreSQL sessions.
+
+Fresh migration and idempotent seeding passed with synthetic data on PostgreSQL 17. A separate upgrade from the previous Alembic revision preserved an existing evaluation and its linked human decision. The dependency audits reported no known vulnerabilities after updating TypeScript ESLint. All 25 public acceptance checks passed against the local API and frontend, including both documented POLO-221 outcomes, its timeline and the regression run.
+
+| Check | Result |
+| --- | --- |
+| Backend integration and property tests | 1,370 passed on PostgreSQL 17 with an Asia/Kolkata session timezone |
+| Playwright | 116 passed with two workers, including the anonymous demo and a fresh private owner workspace |
+| Acceptance and rollback script unit tests | 17 passed |
+| Static checks | Ruff, mypy, ESLint and the Vercel-mode production build passed |
+| Generated artifacts | OpenAPI, TypeScript API bindings and the saved demo bundles match the checked-in versions |
+| Synthetic evaluations | Both dataset checks passed, including all nine order decision cases |
+| Docker Compose | The full stack became healthy and passed all 25 public checks. The final frontend image was verified against the same API and database containers |
+
+The final Playwright run used a 45-second server budget for the archived coverage comparison. The first run hit the default 30-second deadline after 26 of 32 cases. The archived comparison and all other browser tests passed in the final run.
+
+The repeat full Compose rebuild exhausted local Docker disk space while exporting its images. Rebuilding the final frontend alone and reusing the previously verified API image succeeded. The restarted Compose stack passed all 25 public checks again.
+
+On 2026-11-27 the hosted frontend returned HTTP 200. The hosted API readiness probe timed out after 20 seconds, so hosted acceptance for this branch is pending. This branch is local.
+
+## 2026-11-22 baseline
+
 Local completion check on 2026-11-22, starting from reviewed `main` commit `cc2eb97` (the v2 branch was already merged in `392abab`). The required local gates below passed against disposable PostgreSQL on port 5435; provider keys were empty. All data is synthetic. The earlier version's evidence is in [docs/v1/RELEASE_STATUS.md](docs/v1/RELEASE_STATUS.md).
 
 The reproducible startup blocker was the frontend container healthcheck: `wget http://localhost/health` selected IPv6 and was refused, while nginx listened on IPv4. The check now uses `127.0.0.1`; the old probe fails and the replacement succeeds in the same container. The README now includes migration, seed, Chromium and fresh owner-sandbox prerequisites that its verification instructions previously omitted. No decision-engine or access-control code changed. This completes the synthetic local prototype scope; it is not production or factory acceptance. Nothing was pushed or deployed in this pass.
 
-## Verified locally
+### Verification on 2026-11-22
 
 | Check | Result |
 | --- | --- |
@@ -28,9 +54,9 @@ The three v1 browser failures recorded on 2026-11-11 (`incident-csv-mapping-live
 
 The Compose journey opened POLO-221 from the order list at the seeded demo cutoff: READY/ACCEPT, with NAVY requirement 1,953 m, usable stock 2,800 m and margin 847 m. Fact details exposed the source, valid time and knowledge time. Keyboard scrubbing showed READY at 09:00, CONFLICTING when the 10:30 note arrived, and READY at the 12:30 QA resolution; the explicit documented 11:00 cutoff was also checked and was CONFLICTING. POLO-222 showed capped overtime, POLO-223 a fabric shortfall needing review, POLO-224 stale trims, and POLO-225 the approval limit. The lab loaded all nine stored comparisons, including one FIXED, one REGRESSION and the unchanged failing split-shipment case. Anonymous adoption remained disabled. The private live browser test preserved the written final-decision reason and exercised acknowledged owner adoption; backend adoption tests also passed, including rejection of reviewers with complete acknowledgements.
 
-The earlier independent read-only review of the backend changes found no access-control violation. It found five low-severity issues; three were fixed (anonymous replays are now limited to 120 a minute per client, order summaries use the same settled cutoff as the decision view, and seeding no longer fails on a clock earlier than the demo date). Two remain open and are listed below.
+The earlier independent review verified that anonymous replays are limited to 120 a minute per client, order summaries use the same settled cutoff as the decision view, and seeding works on a clock earlier than the demo date. The open items from that review were duplicate submissions and historical coverage reconstruction.
 
-## What was not verified
+## Remaining release validation
 
 - **Not deployed in this pass.** The last recorded hosted site ran the earlier version (commit `f5bab391`). On 2026-11-19 `https://flooreplay-api.onrender.com/api/v1/health/ready` answered 404 `Not Found`. On 2026-11-22 a read-only request timed out after 20 seconds with no response (curl exit 28, HTTP 000); hosted availability is unverified. Hosted infrastructure was not changed. There is no hosted acceptance receipt for 2.0, no authenticated hosted check and the production site has not been checked. GitHub Actions passed on the pushed branch (run 42947182911, 2026-11-11), covering the fresh migration and seed, `decision-cases-verify`, the backend tests, the generated-contract check and the full browser suite including the live spec. A deployment runs migrations and then seeds, so the demo appears on first start; take a database backup first (see [DEPLOY.md](DEPLOY.md)).
 - **No practitioner validation.** No interview is recorded. The constraint list and default parameters are drafts ([discovery notes](docs/v2/discovery.md)).
@@ -42,8 +68,7 @@ The earlier independent read-only review of the backend changes found no access-
 - Material fabric or trims shortfalls give NEEDS_REVIEW; split shipments are not proposed.
 - The public demo is read-only. Recording a decision or adopting a policy needs a private workspace: `python -m flooreplay decisions-demo --owner <username>` loads the demo into one. Loading runs outside HTTP on purpose, because authoring `known_at` is refused on every request path.
 - Review items do not carry the original note text, only the quoted evidence and its character range.
-- Posting the same decision twice records it twice; the latest record is final.
-- A stored evaluation's replay key does not include coverage. Evaluations stored before 2.0 started loading stock-export coverage may report a digest mismatch when reconstructed.
+- API submissions without an idempotency key keep the original append behavior. Workbench retries use a submission key. A deliberate new submission appends a separate record.
 - An order's timeline shows at most 500 facts.
 - The live browser spec's signed-in half adopts a policy, which a workspace can do once, so it needs a freshly loaded sandbox (CI provides one).
 
@@ -51,5 +76,5 @@ The earlier independent read-only review of the backend changes found no access-
 
 1. Review the local completion commit before any future publishing; the original v2 branch is already merged.
 2. Review the Tamil gold labels, or leave the benchmark out of any claim.
-3. Back up the production database, deploy, and run `scripts/hosted_acceptance.py` with an owner login; commit the dated receipt to `docs/evidence/`.
+3. Back up the production database, deploy, and run `scripts/hosted_acceptance.py` with owner and reviewer credentials. Record the dated receipt in `docs/evidence/`.
 4. Hold at least two practitioner conversations before presenting the defaults as anything but drafts.
