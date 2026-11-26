@@ -123,7 +123,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {isArchive && (
           <Limits tone="neutral" className="mb-6 print:hidden">
             <strong>Archive.</strong> The older operator-coverage workbench remains an archived
-            engineering demonstration. The current product is the incident investigation workflow.
+            engineering demonstration. The current product is the order decisions workbench.
           </Limits>
         )}
         {children}
