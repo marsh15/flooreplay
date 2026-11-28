@@ -59,13 +59,13 @@ CLIENT_CLOCK_TOLERANCE = timedelta(seconds=60)
 SETTLE_HORIZON = timedelta(seconds=120)
 """How long a fresh `known_at` stays provisional.
 
-`known_at` is stamped under the entity lock, but a transaction can still commit well after
-it was stamped, so a fact may become visible with a `known_at` in the past. A snapshot whose
-cutoff is later than `db_now - SETTLE_HORIZON` is therefore provisional: late commits may
-still land before it. Anything that stores an evaluation must require `is_settled` first.
+Anything that stores an evaluation must also check the workspace's knowledge lock, since a
+write can stay uncommitted past this horizon.
 """
 
 LOCK_NAMESPACE = "decision-facts:"
+# The two-integer advisory key space is separate from the entity and suite locks.
+KNOWLEDGE_LOCK_NAMESPACE = 0x46524443
 
 
 def db_now(session: Session) -> datetime:
@@ -73,15 +73,26 @@ def db_now(session: Session) -> datetime:
     return session.execute(select(func.clock_timestamp())).scalar_one()
 
 
-def is_settled(session: Session, cutoff: datetime) -> bool:
-    """True when `cutoff` is old enough that no in-flight append can still land before it."""
+def lock_knowledge_write(session: Session, workspace_id: str) -> None:
+    """Acquire before stamping any facts or stock coverage, and hold through commit."""
+    session.execute(select(func.pg_advisory_xact_lock(
+        KNOWLEDGE_LOCK_NAMESPACE, func.hashtext(workspace_id)
+    )))
+
+
+def is_settled(session: Session, workspace_id: str, cutoff: datetime) -> bool:
+    """Check the age of a cutoff and whether earlier evidence could still be in flight."""
     if cutoff.tzinfo is None or cutoff.utcoffset() is None:
         raise ServiceError("CUTOFF_INVALID", "cutoff must carry a UTC offset", 422)
-    return cutoff <= db_now(session) - SETTLE_HORIZON
+    if cutoff > latest_replay_cutoff(session):
+        return False
+    return bool(session.scalar(select(func.pg_try_advisory_xact_lock_shared(
+        KNOWLEDGE_LOCK_NAMESPACE, func.hashtext(workspace_id)
+    ))))
 
 
-def latest_settled_instant(session: Session) -> datetime:
-    """The newest cutoff that is already settled: the database clock minus the settle horizon."""
+def latest_replay_cutoff(session: Session) -> datetime:
+    """The default cutoff, which still needs `is_settled` before storing a replay."""
     return db_now(session) - SETTLE_HORIZON
 
 
@@ -198,6 +209,7 @@ def append_facts(
         _check_nul(fact)
     try:
         _require_read_committed(session)
+        lock_knowledge_write(session, workspace_id)
         _take_locks(session, workspace_id, facts)
         now = db_now(session)  # after the locks: stamps follow lock order, not arrival order
         with session.begin_nested():  # all or nothing, without poisoning the caller's session
@@ -417,8 +429,8 @@ def evaluate_order(
     """
     if policy.engine_version != ENGINE_VERSION:
         raise ServiceError("ENGINE_UNSUPPORTED", f"engine {policy.engine_version} is not supported", 422)
-    if not is_settled(session, cutoff):  # also refuses a naive cutoff
-        raise ServiceError("CUTOFF_NOT_SETTLED", "cutoff is too recent to store an evaluation", 422)
+    if not is_settled(session, workspace_id, cutoff):
+        raise ServiceError("CUTOFF_NOT_SETTLED", "The cutoff has not settled. Try the replay again shortly.", 422)
     snapshot = snapshot_at(session, workspace_id, cutoff)
     result = replay(snapshot, order_id, policy, load_coverage(session, workspace_id, cutoff))
 
@@ -828,8 +840,8 @@ def adopt_policy(
 ) -> PolicyAdoption:
     """Adopt the run's candidate policy. Owner only; never mutates any stored policy.
 
-    Refused unless the run is COMPLETE, the suite is unchanged since the run, the candidate
-    policy stored under the run's digest still hashes to it, no case is NOT_COMPARABLE, and every
+    Refused unless the run is COMPLETE, the suite and adopted baseline are unchanged since the
+    run, the candidate policy still hashes to its digest, no case is NOT_COMPARABLE, and every
     REGRESSION case has a non-blank written acknowledgement keyed by its case id.
     """
     if actor_role != ADOPTION_OWNER_ROLE:
@@ -854,6 +866,10 @@ def adopt_policy(
         raise ServiceError("RUN_ALREADY_ADOPTED", "this regression run was already adopted", 409)
     if not run.complete or run.status != "COMPLETE":
         raise ServiceError("RUN_INCOMPLETE", "an incomplete regression run cannot be adopted", 409)
+    if run.baseline_policy_digest != adopted_policy_digest(session, workspace_id):
+        raise ServiceError(
+            "BASELINE_CHANGED", "The adopted policy changed. Run the comparison again.", 409
+        )
     if _suite_digest(_suite(session, workspace_id)) != run.suite_digest:
         raise ServiceError("SUITE_CHANGED", "the suite changed after this run; run it again", 409)
     stored = session.scalar(

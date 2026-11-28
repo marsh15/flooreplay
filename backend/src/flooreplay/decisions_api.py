@@ -325,7 +325,7 @@ def install_decisions_routes(app: FastAPI, limit_public_execution: Callable[[Req
         cutoff: datetime | None = None,
         policy: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
     ) -> views.DecisionView:
-        """Replay the order as known at `cutoff` (default: now, settled) without storing anything."""
+        """Replay the order as known at `cutoff` without storing anything."""
         ws = _public_read(request, user, workspace_id)
         cut = None if cutoff is None else _aware(cutoff)
         with session_scope() as session:
@@ -386,7 +386,7 @@ def install_decisions_routes(app: FastAPI, limit_public_execution: Callable[[Req
         with session_scope() as session:
             return SnapshotView(
                 cutoff=cut,
-                settled=service.is_settled(session, cut),
+                settled=service.is_settled(session, ws, cut),
                 snapshot=service.snapshot_at(session, ws, cut),
             )
 

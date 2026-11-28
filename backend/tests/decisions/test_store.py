@@ -410,13 +410,13 @@ def test_trusted_known_at_is_refused_inside_a_workspace_scope(
         allowed_workspaces.reset(token)
 
 
-def test_is_settled_uses_the_settle_horizon(session: Session) -> None:
+def test_is_settled_uses_the_settle_horizon(session: Session, workspace: str) -> None:
     now = service.db_now(session)
-    assert not service.is_settled(session, now)
-    assert not service.is_settled(session, now - service.SETTLE_HORIZON + timedelta(seconds=5))
-    assert service.is_settled(session, now - service.SETTLE_HORIZON - timedelta(seconds=5))
+    assert not service.is_settled(session, workspace, now)
+    assert not service.is_settled(session, workspace, now - service.SETTLE_HORIZON + timedelta(seconds=5))
+    assert service.is_settled(session, workspace, now - service.SETTLE_HORIZON - timedelta(seconds=5))
     with pytest.raises(ServiceError):
-        service.is_settled(session, datetime(2026, 3, 1))
+        service.is_settled(session, workspace, datetime(2026, 3, 1))
 
 
 def test_trusted_known_at_overrides_the_fact(session: Session, workspace: str) -> None:
@@ -682,7 +682,7 @@ def test_locks_are_taken_in_ascending_hash_order(workspace: str) -> None:
     seen: list[int] = []
 
     def capture(_conn: Any, _cursor: Any, statement: str, parameters: Any, *_: Any) -> None:
-        if "pg_advisory_xact_lock" in statement:
+        if "pg_advisory_xact_lock" in statement and "hashtext" not in statement:
             seen.append(
                 next(iter(parameters.values())) if isinstance(parameters, dict) else parameters[0]
             )

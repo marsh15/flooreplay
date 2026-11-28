@@ -412,6 +412,7 @@ _STORED_EVALUATIONS = (
 
 def seed_demo(session: Session, workspace_id: str = WORKSPACE) -> dict[str, int]:
     """Create whatever the workspace is missing of the demo. A second run creates nothing."""
+    service.lock_knowledge_write(session, workspace_id)
     counts = {"facts": 0, "artifacts": 0, "policies": 0, "cases": 0, "evaluations": 0, "runs": 0}
     if session.get(DecisionSourceArtifact, (workspace_id, ERP_ARTIFACT)) is None:
         session.add(
@@ -465,7 +466,7 @@ def seed_demo(session: Session, workspace_id: str = WORKSPACE) -> dict[str, int]
                 DecisionEvaluation.policy_digest == policy_digest(DEFAULT_POLICY_V1),
             )
         )
-        if known is None and service.is_settled(session, cutoff):
+        if known is None and service.is_settled(session, workspace_id, cutoff):
             service.evaluate_order(session, workspace_id, order_id, cutoff, DEFAULT_POLICY_V1)
             counts["evaluations"] += 1
 

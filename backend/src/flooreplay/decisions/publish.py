@@ -182,6 +182,7 @@ def publish_import(
     if preview.status != "READY":
         raise ServiceError("IMPORT_BLOCKED", "Fix the blocking problems before publishing", 422)
 
+    service.lock_knowledge_write(session, workspace_id)
     now = service.db_now(session)  # server clock; the request never supplies known_at
     if preview.as_of > now:
         raise ServiceError(
@@ -207,8 +208,12 @@ def publish_import(
     )
     session.add(artifact)
     session.flush()
+    # The same file bytes can describe a new observation or be interpreted with a new mapping.
+    observation = preview.preview_digest.removeprefix("sha256:")
     stamped = [
-        fact.model_copy(update={"known_at": now, "artifact_id": artifact.id})
+        fact.model_copy(update={
+            "id": f"{fact.id}:{observation}", "known_at": now, "artifact_id": artifact.id,
+        })
         for fact in preview.facts
     ]
     service.append_facts(session, stamped, workspace_id=workspace_id)

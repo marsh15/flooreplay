@@ -2607,7 +2607,7 @@
     "/api/v1/decisions/orders/{order_id}": {
       "get": {
         "summary": "Get Order",
-        "description": "Replay the order as known at `cutoff` (default: now, settled) without storing anything.",
+        "description": "Replay the order as known at `cutoff` without storing anything.",
         "operationId": "get_order_api_v1_decisions_orders__order_id__get",
         "parameters": [
           {
@@ -5029,6 +5029,18 @@
           "order_id": {
             "type": "string",
             "title": "Order Id"
+          },
+          "ship_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ship Date"
           },
           "cutoff": {
             "type": "string",

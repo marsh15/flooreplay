@@ -80,6 +80,28 @@ test('home lists order outcomes and the decision workbench exposes evidence', as
   expect(workbenchAxe.violations).toEqual([])
 })
 
+test('the workbench displays the replayed ship date when evidence includes an older order', async ({
+  page,
+}) => {
+  const current = readyDecision.facts.find((fact) => fact.kind === 'order_request')!
+  const older = {
+    ...current,
+    id: 'previous-order-request',
+    payload: { ...current.payload, ship_date: '2026-11-20' },
+  }
+  await page.route('**/api/v1/decisions/orders/POLO-221?*', (route) =>
+    route.fulfill({
+      json: {
+        ...readyDecision,
+        ship_date: '2026-11-12',
+        facts: [older, ...readyDecision.facts],
+      },
+    }),
+  )
+  await page.goto('/orders/POLO-221')
+  await expect(page.getByText('Ship date: 2026-11-12', { exact: true })).toBeVisible()
+})
+
 test('recording retries the same override and pins the replay that was shown', async ({ page }) => {
   const attempts: Record<string, unknown>[] = []
   let records: unknown[] = []

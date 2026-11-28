@@ -124,6 +124,29 @@ def test_an_unsettled_cutoff_is_refused(session: Session, workspace: str) -> Non
     assert caught.value.code == "CUTOFF_NOT_SETTLED"
 
 
+def test_old_cutoff_is_unsettled_while_earlier_evidence_is_uncommitted(
+    session: Session, workspace: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = service.db_now(session)
+    cutoff = now - service.SETTLE_HORIZON - timedelta(seconds=5)
+    known_at = cutoff - timedelta(seconds=1)
+    fact = lot_fact("lot:" + uid(), known_at=known_at)
+    with SessionLocal() as writer:
+        with monkeypatch.context() as clock:
+            clock.setattr(service, "db_now", lambda _session: known_at)
+            service.append_fact(writer, fact, workspace_id=workspace)
+
+        with pytest.raises(ServiceError) as caught:
+            service.evaluate_order(session, workspace, "O1", cutoff, DEFAULT_POLICY_V1)
+        assert caught.value.code == "CUTOFF_NOT_SETTLED"
+        service.evaluate_order(session, workspace + "-other", "O1", cutoff, DEFAULT_POLICY_V1)
+        writer.commit()
+
+    stored = service.evaluate_order(session, workspace, "O1", cutoff, DEFAULT_POLICY_V1)
+    assert stored.snapshot_digest == service.snapshot_at(session, workspace, cutoff).digest
+    assert [visible.id for visible in service.load_facts(session, workspace, known_by=cutoff)] == [fact.id]
+
+
 def test_a_naive_cutoff_is_refused(session: Session, workspace: str) -> None:
     with pytest.raises(ServiceError) as caught:
         service.evaluate_order(

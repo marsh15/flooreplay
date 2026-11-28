@@ -1071,7 +1071,7 @@ export interface paths {
         };
         /**
          * Get Order
-         * @description Replay the order as known at `cutoff` (default: now, settled) without storing anything.
+         * @description Replay the order as known at `cutoff` without storing anything.
          */
         get: operations["get_order_api_v1_decisions_orders__order_id__get"];
         put?: never;
@@ -1814,6 +1814,8 @@ export interface components {
         DecisionView: {
             /** Order Id */
             order_id: string;
+            /** Ship Date */
+            ship_date?: string | null;
             /**
              * Cutoff
              * Format: date-time

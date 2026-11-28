@@ -8,7 +8,7 @@ snapshot in memory and only *looks up* an evaluation that a person already store
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -68,6 +68,7 @@ class RecordedDecision(BaseModel):
 
 class DecisionView(BaseModel):
     order_id: str
+    ship_date: date | None = None
     cutoff: datetime
     settled: bool
     policy: PolicyRef
@@ -98,12 +99,18 @@ def _utc(moment: datetime) -> datetime:
     return moment.astimezone(UTC)
 
 
+def _order_request(snapshot: snapshots.Snapshot, order_id: str) -> OrderRequestPayload | None:
+    found = snapshots.current(snapshot, FactKind.ORDER_REQUEST, service.ORDER_KEY_PREFIX + order_id)
+    parsed = parse_payload(found.fact) if found.fact is not None else None
+    return parsed if isinstance(parsed, OrderRequestPayload) else None
+
+
 def order_summaries(session: Session, workspace_id: str) -> list[OrderSummary]:
     """One summary per order that has an order_request fact, with its newest stored outcome."""
     order_ids = service.list_order_ids(session, workspace_id)
     if not order_ids:
         return []
-    snapshot = service.snapshot_at(session, workspace_id, service.latest_settled_instant(session))
+    snapshot = service.snapshot_at(session, workspace_id, service.latest_replay_cutoff(session))
     latest: dict[str, DecisionEvaluation] = {}
     for row in session.scalars(
         select(DecisionEvaluation)
@@ -114,15 +121,13 @@ def order_summaries(session: Session, workspace_id: str) -> list[OrderSummary]:
 
     summaries: list[OrderSummary] = []
     for order_id in order_ids:
-        found = snapshots.current(snapshot, FactKind.ORDER_REQUEST, service.ORDER_KEY_PREFIX + order_id)
+        order = _order_request(snapshot, order_id)
         summary = OrderSummary(order_id=order_id)
-        if found.fact is not None:
-            parsed = parse_payload(found.fact)
-            if isinstance(parsed, OrderRequestPayload):
-                summary.buyer = parsed.buyer
-                summary.style_id = parsed.style_id
-                summary.ship_date = parsed.ship_date.isoformat()
-                summary.total_qty = str(sum((Decimal(c.qty_pcs) for c in parsed.colours), Decimal(0)))
+        if order is not None:
+            summary.buyer = order.buyer
+            summary.style_id = order.style_id
+            summary.ship_date = order.ship_date.isoformat()
+            summary.total_qty = str(sum((Decimal(c.qty_pcs) for c in order.colours), Decimal(0)))
         newest = latest.get(order_id)
         if newest is not None:
             summary.latest = LatestOutcome(
@@ -202,18 +207,21 @@ def decision_view(
     cutoff: datetime | None,
     policy: PolicyDocument,
 ) -> DecisionView:
-    """Replay one order as known at `cutoff` (default: the newest settled instant)."""
-    when = _utc(cutoff) if cutoff is not None else service.latest_settled_instant(session)
+    """Replay one order as known at `cutoff`, or use the default knowledge cutoff."""
+    when = _utc(cutoff) if cutoff is not None else service.latest_replay_cutoff(session)
+    settled = service.is_settled(session, workspace_id, when)
     known = service.load_facts(session, workspace_id, known_by=when)
     snapshot = snapshots.snapshot_at(known, when)
     coverage = service.load_coverage(session, workspace_id, when)
     result = replay(snapshot, order_id, policy, coverage)
     shown = _with_history(_cited_ids(order_id, snapshot, result.gate, list(result.constraints)), known)
     stored = service.find_evaluation(session, workspace_id, result, order_id, when)
+    order = _order_request(snapshot, order_id)
     return DecisionView(
         order_id=order_id,
+        ship_date=order.ship_date if order is not None else None,
         cutoff=when,
-        settled=service.is_settled(session, when),
+        settled=settled,
         policy=PolicyRef(digest=policy_digest(policy), label=policy.label, engine_version=policy.engine_version),
         snapshot_digest=result.snapshot_digest,
         decision_digest=result.decision_digest,
@@ -247,7 +255,7 @@ def timeline(session: Session, workspace_id: str, order_id: str) -> Timeline:
     evidence from being dropped just because its exports have since gone stale, and a cutoff
     chosen from `knowledge_times` always shows that fact as known.
     """
-    known = service.load_facts(session, workspace_id, known_by=service.latest_settled_instant(session))
+    known = service.load_facts(session, workspace_id, known_by=service.latest_replay_cutoff(session))
     if not known:
         return Timeline(knowledge_times=[], events=[])
     newest = max(fact.known_at for fact in known)

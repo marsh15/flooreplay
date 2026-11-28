@@ -239,6 +239,25 @@ def test_a_run_can_only_be_adopted_once(session: Session, workspace: str) -> Non
     assert caught.value.http_status == 409
 
 
+def test_adoption_requires_a_run_against_the_current_policy(session: Session, workspace: str) -> None:
+    ids = add_suite(session, workspace)
+    candidate = candidate_policy()
+    other = candidate.model_copy(update={"label": "Another candidate"})
+    stale = service.run_regression(session, workspace, DEFAULT_POLICY_V1, other)
+    first = service.run_regression(session, workspace, DEFAULT_POLICY_V1, candidate)
+    notes = {ids["ready"]: "Regression acknowledged."}
+    service.adopt_policy(session, workspace, first.id, "owner", notes, OWNER)
+
+    with pytest.raises(ServiceError) as caught:
+        service.adopt_policy(session, workspace, stale.id, "owner", notes, OWNER)
+    assert caught.value.code == "BASELINE_CHANGED"
+    assert service.adopted_policy_digest(session, workspace) == policy_digest(candidate)
+
+    refreshed = service.run_regression(session, workspace, candidate, other)
+    service.adopt_policy(session, workspace, refreshed.id, "owner", {}, OWNER)
+    assert service.adopted_policy_digest(session, workspace) == policy_digest(other)
+
+
 def test_an_acknowledgement_for_a_case_that_did_not_regress_is_refused(
     session: Session, workspace: str
 ) -> None:

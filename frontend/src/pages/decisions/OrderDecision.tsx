@@ -179,8 +179,7 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
       <div className="flex flex-wrap gap-x-6 gap-y-2 border-y-2 border-foreground py-3 text-sm">
         <span>
           <strong>Ship date:</strong>{' '}
-          {(view.facts.find((fact) => fact.kind === 'order_request')?.payload
-            .ship_date as string) ?? 'Not recorded'}
+          {view.ship_date ?? 'Not recorded'}
         </span>
         <span>
           <strong>Policy:</strong> {view.policy.label}

@@ -116,7 +116,10 @@ def test_publish_happy_path_keeps_raw_bytes_and_imported_facts() -> None:
     assert response.status_code == 200, response.text
     view = response.json()
     assert view["idempotent_replay"] is False
-    assert sorted(view["fact_ids"]) == sorted(item["id"] for item in preview["facts"])
+    with session_scope() as session:
+        facts = service.load_facts(session, ws)
+    assert sorted(view["fact_ids"]) == sorted(fact.id for fact in facts)
+    assert sorted(fact.entity_key for fact in facts) == sorted(item["entity_key"] for item in preview["facts"])
     known_at = datetime.fromisoformat(view["known_at"])
     assert before - timedelta(seconds=5) <= known_at <= after + timedelta(seconds=5)
 
@@ -230,6 +233,34 @@ def test_idempotent_retry_returns_original_without_duplicates() -> None:
     assert second.json()["known_at"] == first.json()["known_at"]
     assert len(stored_artifacts(ws, key)) == 1
     assert counts(ws) == (1, len(preview["facts"]))
+
+
+def test_identical_stock_rows_can_be_published_at_a_new_observation_time() -> None:
+    client, _ = client_for("owner")
+    ws = owner_workspace(client)
+    raw = erp_raw()
+    first_preview = preview_of(client, ws, raw)
+    first = client.post(
+        f"{ROUTE}/publish", params={"workspace_id": ws},
+        json=publish_body(raw, first_preview["preview_digest"], uid()),
+    )
+    assert first.status_code == 200, first.text
+
+    observed = "2026-10-21T09:00:00+05:30"
+    second_preview = preview_of(client, ws, raw, as_of=observed)
+    request = publish_body(raw, second_preview["preview_digest"], uid(), as_of=observed)
+    second = client.post(f"{ROUTE}/publish", params={"workspace_id": ws}, json=request)
+    assert second.status_code == 200, second.text
+    assert set(first.json()["fact_ids"]).isdisjoint(second.json()["fact_ids"])
+    assert counts(ws) == (2, len(first_preview["facts"]) * 2)
+    with session_scope() as session:
+        saved = service.load_facts(session, ws)
+        assert {fact.valid_from for fact in saved} == {
+            datetime.fromisoformat(AS_OF), datetime.fromisoformat(observed),
+        }
+    retry = client.post(f"{ROUTE}/publish", params={"workspace_id": ws}, json=request)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["fact_ids"] == second.json()["fact_ids"]
 
 
 def test_a_nul_byte_in_the_idempotency_key_is_a_422_and_stores_nothing() -> None:

@@ -8,7 +8,7 @@ workspace is only read here, never written.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -94,6 +94,29 @@ def test_decision_view_lists_the_facts_its_findings_and_constraints_cite() -> No
     # Every shown fact carries the fields the fact drawer needs.
     for fact in view["facts"]:
         assert set(fact) >= {"id", "kind", "entity_key", "payload", "valid_from", "known_at", "source"}
+
+
+def test_decision_view_uses_the_order_revision_visible_at_each_cutoff() -> None:
+    owner, _ = client_for("owner")
+    ws = owner_workspace(owner)
+    seed_world(ws)
+    corrected_at = KNOWN_AT + timedelta(days=1)
+    with session_scope() as session:
+        original, = service.load_facts(session, ws, kinds=[FactKind.ORDER_REQUEST])
+        service.append_fact(
+            session,
+            original.model_copy(update={
+                "id": uid(), "supersedes_id": original.id,
+                "payload": {**original.payload, "ship_date": "2026-03-28"},
+            }),
+            workspace_id=ws, trusted_known_at=corrected_at,
+        )
+    url = f"{ROUTE}/orders/O1"
+    earlier = owner.get(url, params={"workspace_id": ws, "cutoff": KNOWN_AT.isoformat()}).json()
+    later = owner.get(url, params={"workspace_id": ws, "cutoff": corrected_at.isoformat()}).json()
+    assert earlier["ship_date"] == "2026-03-30"
+    assert later["ship_date"] == "2026-03-28"
+    assert original.id in {fact["id"] for fact in later["facts"]}
 
 
 def test_decision_view_matches_the_stored_evaluation_and_lists_records() -> None:

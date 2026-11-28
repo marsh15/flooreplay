@@ -111,6 +111,14 @@ export function ReplayLab() {
     },
     onError: (error, input) => {
       if (candidateRef.current !== input.digest) return
+      if (error instanceof ApiError && error.code === 'BASELINE_CHANGED') {
+        setRun(null)
+        setStoredRunId('')
+        setAcknowledgements({})
+        setNotice(error.message)
+        void policies.refetch()
+        return
+      }
       setNotice(
         error instanceof ApiError && error.status === 403
           ? 'Only an owner can adopt a policy.'

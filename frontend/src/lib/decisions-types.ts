@@ -76,6 +76,7 @@ export interface DecisionRecord {
 
 export interface DecisionView {
   order_id: string
+  ship_date: string | null
   cutoff: string
   settled: boolean
   policy: { digest: string; label: string; engine_version: string }
