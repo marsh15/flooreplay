@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 736" role="img" aria-labelledby="title desc">
+<title id="title">FloorReplay 2.0 architecture</title>
+<desc id="desc">The React browser calls a workspace-scoped FastAPI application, which reads and writes a PostgreSQL ledger. FastAPI handles CSV intake, deterministic order replay, human decisions and policy regression. Optional note extraction runs separately from order replay.</desc>
+<rect width="1320" height="736" rx="20" fill="#fbfaf6"/>
+<defs><marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto"><path d="M2 2 L10 6 L2 10" fill="none" stroke="#4b5c71" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<text x="46" y="62.85" fill="#24334a" font-family="Chalkboard, Comic Sans MS, system-ui, sans-serif" font-size="41" font-weight="650"><tspan x="46" dy="0">FloorReplay 2.0 architecture</tspan></text>
+<text x="49" y="104.7" fill="#4b5c71" font-family="system-ui, sans-serif" font-size="22" font-weight="400"><tspan x="49" dy="0">How order evidence becomes a replayable decision</tspan></text>
+<rect x="46" y="146" width="354" height="140" rx="13" fill="#eaf0ff" stroke="#778cb3" stroke-width="1.9"/>
+<path d="M60 147 Q223 143 385 147 Q402 147 401 161 L399 271 Q401 288 387 287 Q223 284 61 287 Q44 287 47 271 L47 161 Q48 147 60 147" fill="none" stroke="#778cb3" opacity=".38" stroke-width=".85"/>
+<text x="66" y="181.4" fill="#24334a" font-family="Chalkboard, Comic Sans MS, system-ui, sans-serif" font-size="24" font-weight="650"><tspan x="66" dy="0">React web app</tspan></text>
+<text x="66" y="213.3" fill="#4b5c71" font-family="system-ui, sans-serif" font-size="18" font-weight="400"><tspan x="66" dy="0">Workbench, timeline and lab</tspan><tspan x="66" dy="23.4">React Router + TanStack Query</tspan><tspan x="66" dy="23.4">Vercel or local nginx / Vite</tspan></text>
+<rect x="483" y="146" width="354" height="140" rx="13" fill="#e9f4ec" stroke="#6e927a" stroke-width="1.9"/>
+<path d="M497 147 Q660 143 822 147 Q839 147 838 161 L836 271 Q838 288 824 287 Q660 284 498 287 Q481 287 484 271 L484 161 Q485 147 497 147" fill="none" stroke="#6e927a" opacity=".38" stroke-width=".85"/>
+<text x="503" y="181.4" fill="#24334a" font-family="Chalkboard, Comic Sans MS, system-ui, sans-serif" font-size="24" font-weight="650"><tspan x="503" dy="0">FastAPI application</tspan></text>
+<text x="503" y="213.3" fill="#4b5c71" font-family="system-ui, sans-serif" font-size="18" font-weight="400"><tspan x="503" dy="0">Bearer sessions + workspace scope</tspan><tspan x="503" dy="23.4">Public demo reads, private writes</tspan><tspan x="503" dy="23.4">Render or local container</tspan></text>
+<rect x="920" y="146" width="354" height="140" rx="13" fill="#f0ebfa" stroke="#9987b3" stroke-width="1.9"/>
+<path d="M934 147 Q1097 143 1259 147 Q1276 147 1275 161 L1273 271 Q1275 288 1261 287 Q1097 284 935 287 Q918 287 921 271 L921 161 Q922 147 934 147" fill="none" stroke="#9987b3" opacity=".38" stroke-width=".85"/>
+<text x="940" y="181.4" fill="#24334a" font-family="Chalkboard, Comic Sans MS, system-ui, sans-serif" font-size="24" font-weight="650"><tspan x="940" dy="0">PostgreSQL</tspan></text>
+<text x="940" y="213.3" fill="#4b5c71" font-family="system-ui, sans-serif" font-size="18" font-weight="400"><tspan x="940" dy="0">CSV artifacts and two-clock facts</tspan><tspan x="940" dy="23.4">Evaluations, decisions and policies</tspan><tspan x="940" dy="23.4">Neon or local pgvector image</tspan></text>
+<path d="M407 215 Q442 214 475 215" fill="none" stroke="#4b5c71" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M844 215 Q879 214 912 215" fill="none" stroke="#4b5c71" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="406" y="197.75" fill="#4b5c71" font-family="system-ui, sans-serif" font-size="15" font-weight="400"><tspan x="406" dy="0">HTTP</tspan></text>
+<text x="851" y="197.75" fill="#4b5c71" font-family="system-ui, sans-serif" font-size="15" font-weight="400"><tspan x="851" dy="0">SQL</tspan></text>
+<path d="M660 292 Q661 313.5 660 337" fill="none" stroke="#4b5c71" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="46" y="344" width="1228" height="232" rx="13" fill="#f3f5f0" stroke="#97a89b" stroke-width="1.9"/>
+<path d="M60 345 Q660 341 1259 345 Q1276 345 1275 359 L1273 561 Q1275 578 1261 577 Q660 574 61 577 Q44 577 47 561 L47 359 Q48 345 60 345" fill="none" stroke="#97a89b" opacity=".38" stroke-width=".85"/>
+<text x="68" y="378.7" fill="#24334a" font-family="Chalkboard, Comic Sans MS, system-ui, sans-serif" font-size="22" font-weight="650"><tspan x="68" dy="0">Order decisions inside the FastAPI process</tspan></text>
+<rect x="68" y="408" width="375" height="140" rx="13" fill="#fff3d9" stroke="#b09456" stroke-width="1.9"/>
+<path d="M82 409 Q255.5 405 428 409 Q445 409 444 423 L442 533 Q444 550 430 549 Q255.5 546 83 549 Q66 549 69 533 L69 423 Q70 409 82 409" fill="none" stroke="#b09456" opacity=".38" stroke-width=".85"/>
+<text x="88" y="443.4" fill="#24334a" font-family="Chalkboard, Comic Sans MS, system-ui, sans-serif" font-size="24" font-weight="650"><tspan x="88" dy="0">CSV intake</tspan></text>
+<text x="88" y="475.3" fill="#4b5c71" font-family="system-ui, sans-serif" font-size="18" font-weight="400"><tspan x="88" dy="0">Map and preview rows</tspan><tspan x="88" dy="23.4">Publish raw file and facts</tspan><tspan x="88" dy="23.4">Stamp knowledge time in PostgreSQL</tspan></text>
+<rect x="473" y="408" width="375" height="140" rx="13" fill="#eaf0ff" stroke="#778cb3" stroke-width="1.9"/>
+<path d="M487 409 Q660.5 405 833 409 Q850 409 849 423 L847 533 Q849 550 835 549 Q660.5 546 488 549 Q471 549 474 533 L474 423 Q475 409 487 409" fill="none" stroke="#778cb3" opacity=".38" stroke-width=".85"/>
+<text x="493" y="443.4" fill="#24334a" font-family="Chalkboard, Comic Sans MS, system-ui, sans-serif" font-size="24" font-weight="650"><tspan x="493" dy="0">Deterministic replay</tspan></text>
+<text x="493" y="475.3" fill="#4b5c71" font-family="system-ui, sans-serif" font-size="18" font-weight="400"><tspan x="493" dy="0">Select facts known at the cutoff</tspan><tspan x="493" dy="23.4">Apply policy, gate and constraints</tspan><tspan x="493" dy="23.4">Return recommendation and digest</tspan></text>
+<rect x="878" y="408" width="375" height="140" rx="13" fill="#e9f4ec" stroke="#6e927a" stroke-width="1.9"/>
+<path d="M892 409 Q1065.5 405 1238 409 Q1255 409 1254 423 L1252 533 Q1254 550 1240 549 Q1065.5 546 893 549 Q876 549 879 533 L879 423 Q880 409 892 409" fill="none" stroke="#6e927a" opacity=".38" stroke-width=".85"/>
+<text x="898" y="443.4" fill="#24334a" font-family="Chalkboard, Comic Sans MS, system-ui, sans-serif" font-size="24" font-weight="650"><tspan x="898" dy="0">Human decisions and policy</tspan></text>
+<text x="898" y="475.3" fill="#4b5c71" font-family="system-ui, sans-serif" font-size="18" font-weight="400"><tspan x="898" dy="0">Record final outcome and reason</tspan><tspan x="898" dy="23.4">Compare policies on frozen cases</tspan><tspan x="898" dy="23.4">Owners acknowledge regressions</tspan></text>
+<rect x="46" y="611" width="1228" height="89" rx="13" fill="#fcf7ed" stroke="#baa485" stroke-width="1.9"/>
+<path d="M60 612 Q660 608 1259 612 Q1276 612 1275 626 L1273 685 Q1275 702 1261 701 Q660 698 61 701 Q44 701 47 685 L47 626 Q48 612 60 612" fill="none" stroke="#baa485" opacity=".38" stroke-width=".85"/>
+<text x="68" y="643.7" fill="#24334a" font-family="Chalkboard, Comic Sans MS, system-ui, sans-serif" font-size="22" font-weight="650"><tspan x="68" dy="0">Separate workflows</tspan></text>
+<text x="68" y="672.3" fill="#4b5c71" font-family="system-ui, sans-serif" font-size="18" font-weight="400"><tspan x="68" dy="0">Earlier versions share the app. Optional server-side note extraction stays outside the order replay path.</tspan></text>
+</svg>

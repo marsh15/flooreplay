@@ -2,6 +2,8 @@
 
 FloorReplay is a FastAPI and PostgreSQL backend with a React single-page frontend. Version 2 (order decisions) lives beside the earlier incident-investigation workbench, which is described in [docs/v1/ARCHITECTURE.md](docs/v1/ARCHITECTURE.md).
 
+[Architecture diagram](docs/diagrams/order-decisions-architecture.svg) · [Editable Excalidraw source](docs/diagrams/order-decisions-architecture.excalidraw)
+
 ## The shape of a decision
 
 ```
@@ -43,11 +45,12 @@ HTTP lives in `decisions_api.py`, `decisions_imports_api.py` and `decisions_revi
 | Facts are never edited or deleted | PostgreSQL triggers reject UPDATE, DELETE and TRUNCATE on `facts` and the other ledger tables |
 | No backdating | A check constraint `valid_from <= known_at`; `known_at` comes from the database clock. Authoring `known_at` is refused on every HTTP path and allowed only for seeding and the command line |
 | Same inputs, same decision | The decision digest is a hash of canonical JSON; replay property tests shuffle the facts |
+| A stored replay uses settled evidence | A cutoff must pass the 120-second horizon and obtain a shared workspace knowledge lock. Fact and coverage writes hold an exclusive lock from before stamping through commit |
 | Historical evaluations keep their evidence | Stored evaluations are keyed by replay digest and reconstructed with the coverage declaration the original gate selected. A new replay uses a stock export's coverage only after its fact rows are visible at the cutoff |
 | Final decisions are bound to the displayed replay | The workbench sends the decision digest. A changed replay is rejected. Reusing a submission key with the same inputs returns the existing record |
 | A stock conflict cannot be auto-accepted | The gate returns CONFLICTING and the recommendation rules turn any non-READY gate into NEEDS_REVIEW |
 | A model never decides | Replay imports no provider and no decision route calls one (a test fails if one does); extraction output is verified by deterministic checks and goes to review if any check fails |
-| Policy adoption is deliberate | Adoption needs the workspace owner role from the membership row, a stored and complete regression run, an unchanged suite, and a written acknowledgement for each regressed case |
+| Policy adoption is deliberate | Adoption needs the workspace owner role from the membership row, a complete stored run against the currently adopted policy, an unchanged suite, and a written acknowledgement for each regressed case |
 | Workspaces do not leak | Every read is scoped by membership; an unreadable workspace answers 404. Only the public demo is readable without signing in, and it accepts no writes |
 
 ## Frontend (`frontend/src/`)
