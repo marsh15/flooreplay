@@ -1,12 +1,20 @@
 # Release status: FloorReplay 2.0 (order decisions)
 
+## 2026-11-28 hosted public verification
+
+GitHub's release workflow passed on `main` at `6522964`. Render and Vercel deployed that commit, and API readiness reported schema revision `20261126_decision_replay_keys`. [GitHub Actions run](https://github.com/marsh15/flooreplay/actions/runs/46098075275) · [Render deployment](https://dashboard.render.com/web/srv-daugqs8jo6nc738cb2eg/deploys/dep-dc53nk0473hc73aauq20)
+
+All 25 public hosted acceptance checks passed. The live browser test also confirmed that an anonymous visitor could open POLO-221, scrub through its knowledge timeline, inspect a fact and open the replay lab. The CORS smoke check accepted the Vercel origin and rejected the test origin. [Public acceptance receipt](docs/evidence/hosted-public-2026-11-28.json) · [Hosted demo](https://frontend-tau-khaki-26.vercel.app)
+
+Production owner and reviewer access, private workspace isolation and hosted restart persistence still need authenticated acceptance. The private owner workflow passed in the release browser suite against its disposable database.
+
 ## 2026-11-27 review and follow-up
 
 GitHub's release workflow passed on `main` at `9debe98`, including migration, seed, backend tests, browser tests, and generated contracts. Vercel served the production frontend from that same commit. [GitHub Actions run](https://github.com/marsh15/flooreplay/actions/runs/45924162205) · [Hosted frontend](https://frontend-tau-khaki-26.vercel.app)
 
 The review found that reopening a saved order after policy adoption used the newly adopted policy and hid the historical decision. Order links now carry the policy digest alongside the cutoff. The workbench can also replay that cutoff with the adopted policy. The backend and live browser regressions cover reopening the order after adoption.
 
-Render marked the API deployment of `9debe98` as failed. The readiness and liveness probes timed out after 55 seconds. A later IPv4 liveness probe completed DNS, TCP and TLS negotiation but received no HTTP response within 55 seconds. The hosted release still needs a verified API deployment and a hosted acceptance receipt. [Render deployment](https://dashboard.render.com/web/srv-daugqs8jo6nc738cb2eg/deploys/dep-dc4e0ajbc2fs739m6big) · [Render readiness probe](https://flooreplay-api.onrender.com/api/v1/health/ready)
+Render marked the API deployment of `9debe98` as failed. Its readiness and liveness probes timed out after 55 seconds. The next deployment restored readiness on 2026-11-28. [Failed Render deployment](https://dashboard.render.com/web/srv-daugqs8jo6nc738cb2eg/deploys/dep-dc4e0ajbc2fs739m6big)
 
 ## 2026-11-26 completion update
 
@@ -64,7 +72,7 @@ The earlier independent review verified that anonymous replays are limited to 12
 
 ## Remaining release validation
 
-- **Hosted API acceptance is pending.** Confirm that the deployed API is ready on the intended commit, then run the hosted checks with owner and reviewer test accounts. A deployment runs migrations and seeds the demo. Verify a database backup before deploying. [Deployment runbook](DEPLOY.md)
+- **Private hosted acceptance is pending.** The public demo passed hosted acceptance. The private stage needs owner and reviewer test accounts and a dedicated test workspace. [Deployment runbook](DEPLOY.md)
 - **No practitioner validation.** No interview is recorded. The constraint list and default parameters are drafts ([discovery notes](docs/v2/discovery.md)).
 - **No model accuracy.** The 100-note English, Tamil and Tanglish corpus (`backend/evaluation/note-benchmark-v1/`) holds unreviewed draft labels, and no model has been scored against it. Extraction is not reachable from the web app. A Tamil speaker must review the labels before any comparison is meaningful.
 - **No load or abuse testing.** The anonymous replay limit lives in process memory, so it resets on restart and does not span instances.
