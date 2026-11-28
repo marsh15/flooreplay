@@ -94,7 +94,7 @@ export interface OrderSummary {
   style_id: string
   ship_date: string
   total_qty: string
-  latest: { outcome: Outcome; gate_state: GateState; cutoff: string } | null
+  latest: { outcome: Outcome; gate_state: GateState; cutoff: string; policy_digest?: string } | null
 }
 
 export interface OrdersResponse {

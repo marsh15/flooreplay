@@ -9,7 +9,7 @@ import { useDecisionWorkspace } from '@/lib/decision-workspace'
 import { listOrders } from '@/lib/decisions'
 import { ApiError } from '@/lib/http'
 import { formatInstant } from '@/lib/status'
-import type { GateState, Outcome } from '@/lib/decisions-types'
+import type { GateState, OrderSummary, Outcome } from '@/lib/decisions-types'
 
 const OUTCOME_LABEL: Record<Outcome, string> = {
   ACCEPT: 'Accept',
@@ -24,6 +24,14 @@ function statusTone(state: GateState | Outcome) {
   if (state === 'STALE' || state === 'INCOMPLETE' || state === 'NEEDS_REVIEW')
     return 'limit' as const
   return 'info' as const
+}
+
+function orderReplayLink(order: OrderSummary) {
+  const path = `/orders/${encodeURIComponent(order.order_id)}`
+  if (!order.latest) return path
+  const query = new URLSearchParams({ cutoff: order.latest.cutoff })
+  if (order.latest.policy_digest) query.set('policy', order.latest.policy_digest)
+  return `${path}?${query.toString()}`
 }
 
 export function DecisionsHome() {
@@ -123,9 +131,7 @@ export function DecisionsHome() {
                     <th scope="row" className="p-3">
                       <Link
                         className="font-mono font-semibold text-primary underline underline-offset-2 focus-visible:outline-2"
-                        to={`/orders/${encodeURIComponent(order.order_id)}${
-                          order.latest ? `?cutoff=${encodeURIComponent(order.latest.cutoff)}` : ''
-                        }`}
+                        to={orderReplayLink(order)}
                       >
                         {order.order_id}
                       </Link>

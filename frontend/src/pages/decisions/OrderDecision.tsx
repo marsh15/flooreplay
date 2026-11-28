@@ -121,6 +121,9 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
           setLastSaved({ digest: body.decision_digest, id: saved.id })
           setSearchParams(pinned, { replace: true })
           void queryClient.invalidateQueries({ queryKey: replayKey })
+          void queryClient.invalidateQueries({
+            queryKey: ['decision-orders', user?.id ?? 'public', epoch, workspace],
+          })
         },
       },
     )
@@ -136,6 +139,8 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
   if (cutoff) timelineParams.set('cutoff', cutoff)
   if (policy) timelineParams.set('policy', policy)
   const timelineQuery = timelineParams.size ? `?${timelineParams.toString()}` : ''
+  const adoptedParams = new URLSearchParams(searchParams)
+  adoptedParams.delete('policy')
   return (
     <div className="space-y-8">
       <PageHeader
@@ -145,11 +150,18 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
           </>
         }
         actions={
-          <Button asChild variant="outline">
-            <Link to={`/orders/${encodeURIComponent(orderId)}/timeline${timelineQuery}`}>
-              Knowledge timeline
-            </Link>
-          </Button>
+          <>
+            {policy && (
+              <Button asChild variant="outline">
+                <Link to={{ search: adoptedParams.toString() }}>Replay with adopted policy</Link>
+              </Button>
+            )}
+            <Button asChild variant="outline">
+              <Link to={`/orders/${encodeURIComponent(orderId)}/timeline${timelineQuery}`}>
+                Knowledge timeline
+              </Link>
+            </Button>
+          </>
         }
       >
         <p className="mt-2 max-w-3xl text-base text-muted-foreground">

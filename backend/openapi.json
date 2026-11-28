@@ -6432,13 +6432,18 @@
             "type": "string",
             "format": "date-time",
             "title": "Cutoff"
+          },
+          "policy_digest": {
+            "type": "string",
+            "title": "Policy Digest"
           }
         },
         "type": "object",
         "required": [
           "outcome",
           "gate_state",
-          "cutoff"
+          "cutoff",
+          "policy_digest"
         ],
         "title": "LatestOutcome"
       },

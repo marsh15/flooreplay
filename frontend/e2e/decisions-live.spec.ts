@@ -89,4 +89,14 @@ test('a signed-in owner records a decision and adopts a policy in a private work
     .fill('A one hour overtime cap is acceptable for this factory.')
   await page.getByRole('button', { name: 'Adopt policy' }).click()
   await expect(page.getByText('Policy adopted')).toBeVisible()
+
+  await page.getByRole('link', { name: 'Order decisions' }).first().click()
+  await page.getByRole('link', { name: 'POLO-221', exact: true }).click()
+  await expect(page.getByText('QA resolved the stock conflict.', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(/policy=sha256%3A/)
+
+  await page.getByRole('link', { name: 'Replay with adopted policy' }).click()
+  await expect(page.getByRole('heading', { name: /Order POLO-221/ })).toBeVisible()
+  await expect(page).not.toHaveURL(/policy=/)
+  await expect(page.getByText('QA resolved the stock conflict.', { exact: true })).toHaveCount(0)
 })

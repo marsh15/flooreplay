@@ -38,6 +38,7 @@ class LatestOutcome(BaseModel):
     outcome: Recommendation
     gate_state: GateState
     cutoff: datetime
+    policy_digest: str
 
 
 class OrderSummary(BaseModel):
@@ -128,6 +129,7 @@ def order_summaries(session: Session, workspace_id: str) -> list[OrderSummary]:
                 outcome=Recommendation(newest.outcome),
                 gate_state=GateState(newest.result["gate"]["state"]),
                 cutoff=_utc(newest.cutoff),
+                policy_digest=newest.policy_digest,
             )
         summaries.append(summary)
     return summaries

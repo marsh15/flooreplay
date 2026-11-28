@@ -464,6 +464,19 @@ def test_a_private_workspace_loaded_with_the_demo_supports_the_whole_write_path(
     assert adopted.status_code == 200, adopted.text
     assert owner.get(f"{ROUTE}/policies?workspace_id={ws}").json()["adopted"] == candidate["policy_digest"]
 
+    [saved_order] = [
+        item for item in owner.get(f"{ROUTE}/orders?workspace_id={ws}").json()["items"]
+        if item["order_id"] == "POLO-221"
+    ]
+    latest = saved_order["latest"]
+    replay = owner.get(
+        f"{ROUTE}/orders/POLO-221",
+        params={"workspace_id": ws, "cutoff": latest["cutoff"], "policy": latest["policy_digest"]},
+    )
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["policy"]["digest"] == DEFAULT_DIGEST
+    assert [item["id"] for item in replay.json()["records"]] == [recorded.json()["id"]]
+
 
 def test_anonymous_demo_reads_are_throttled_per_client_but_signed_in_reads_are_not(
     monkeypatch: pytest.MonkeyPatch,

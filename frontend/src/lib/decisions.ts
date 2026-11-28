@@ -58,6 +58,7 @@ export async function listOrders(): Promise<OrdersResponse> {
             outcome: item.latest.outcome,
             gate_state: item.latest.gate_state,
             cutoff: item.latest.cutoff,
+            policy_digest: item.latest.policy_digest,
           }
         : null,
     })),

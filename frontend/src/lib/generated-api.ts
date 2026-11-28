@@ -2306,6 +2306,8 @@ export interface components {
              * Format: date-time
              */
             cutoff: string;
+            /** Policy Digest */
+            policy_digest: string;
         };
         /** LoginRequest */
         LoginRequest: {

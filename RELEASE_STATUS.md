@@ -1,5 +1,13 @@
 # Release status: FloorReplay 2.0 (order decisions)
 
+## 2026-11-27 review and follow-up
+
+GitHub's release workflow passed on `main` at `9debe98`, including migration, seed, backend tests, browser tests, and generated contracts. Vercel served the production frontend from that same commit. [GitHub Actions run](https://github.com/marsh15/flooreplay/actions/runs/45924162205) · [Hosted frontend](https://frontend-tau-khaki-26.vercel.app)
+
+The review found that reopening a saved order after policy adoption used the newly adopted policy and hid the historical decision. Order links now carry the policy digest alongside the cutoff. The workbench can also replay that cutoff with the adopted policy. The backend and live browser regressions cover reopening the order after adoption.
+
+Render marked the API deployment of `9debe98` as failed. The readiness and liveness probes timed out after 55 seconds. A later IPv4 liveness probe completed DNS, TCP and TLS negotiation but received no HTTP response within 55 seconds. The hosted release still needs a verified API deployment and a hosted acceptance receipt. [Render deployment](https://dashboard.render.com/web/srv-daugqs8jo6nc738cb2eg/deploys/dep-dc4e0ajbc2fs739m6big) · [Render readiness probe](https://flooreplay-api.onrender.com/api/v1/health/ready)
+
 ## 2026-11-26 completion update
 
 The order workbench now records against the decision digest it displays. An interrupted submission can reuse its key and retrieve the original record. Workbench links retain the saved cutoff and policy, public demo recording controls are hidden, and opening a later timeline fact moves to when that fact became known.
@@ -21,8 +29,6 @@ Fresh migration and idempotent seeding passed with synthetic data on PostgreSQL 
 The final Playwright run used a 45-second server budget for the archived coverage comparison. The first run hit the default 30-second deadline after 26 of 32 cases. The archived comparison and all other browser tests passed in the final run.
 
 The repeat full Compose rebuild exhausted local Docker disk space while exporting its images. Rebuilding the final frontend alone and reusing the previously verified API image succeeded. The restarted Compose stack passed all 25 public checks again.
-
-On 2026-11-27 the hosted frontend returned HTTP 200. The hosted API readiness probe timed out after 20 seconds, so hosted acceptance for this branch is pending. This branch is local.
 
 ## 2026-11-22 baseline
 
@@ -58,7 +64,7 @@ The earlier independent review verified that anonymous replays are limited to 12
 
 ## Remaining release validation
 
-- **Not deployed in this pass.** The last recorded hosted site ran the earlier version (commit `f5bab391`). On 2026-11-19 `https://flooreplay-api.onrender.com/api/v1/health/ready` answered 404 `Not Found`. On 2026-11-22 a read-only request timed out after 20 seconds with no response (curl exit 28, HTTP 000); hosted availability is unverified. Hosted infrastructure was not changed. There is no hosted acceptance receipt for 2.0, no authenticated hosted check and the production site has not been checked. GitHub Actions passed on the pushed branch (run 42947182911, 2026-11-11), covering the fresh migration and seed, `decision-cases-verify`, the backend tests, the generated-contract check and the full browser suite including the live spec. A deployment runs migrations and then seeds, so the demo appears on first start; take a database backup first (see [DEPLOY.md](DEPLOY.md)).
+- **Hosted API acceptance is pending.** Confirm that the deployed API is ready on the intended commit, then run the hosted checks with owner and reviewer test accounts. A deployment runs migrations and seeds the demo. Verify a database backup before deploying. [Deployment runbook](DEPLOY.md)
 - **No practitioner validation.** No interview is recorded. The constraint list and default parameters are drafts ([discovery notes](docs/v2/discovery.md)).
 - **No model accuracy.** The 100-note English, Tamil and Tanglish corpus (`backend/evaluation/note-benchmark-v1/`) holds unreviewed draft labels, and no model has been scored against it. Extraction is not reachable from the web app. A Tamil speaker must review the labels before any comparison is meaningful.
 - **No load or abuse testing.** The anonymous replay limit lives in process memory, so it resets on restart and does not span instances.
@@ -74,7 +80,6 @@ The earlier independent review verified that anonymous replays are limited to 12
 
 ## Next steps that need a person
 
-1. Review the local completion commit before any future publishing; the original v2 branch is already merged.
-2. Review the Tamil gold labels, or leave the benchmark out of any claim.
-3. Back up the production database, deploy, and run `scripts/hosted_acceptance.py` with owner and reviewer credentials. Record the dated receipt in `docs/evidence/`.
-4. Hold at least two practitioner conversations before presenting the defaults as anything but drafts.
+1. Review the Tamil gold labels before using the benchmark to make claims.
+2. Verify a production database backup, confirm the API deployment and run `scripts/hosted_acceptance.py` with owner and reviewer credentials. Record the dated receipt in `docs/evidence/`.
+3. Hold at least two practitioner conversations before presenting the default policy as validated.
