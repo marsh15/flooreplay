@@ -26,17 +26,17 @@ from decisions.test_api import (
     seed_world,
     uid,
 )
-from decisions.worlds import AS_OF, ERP_ARTIFACT, lot_fact, ready_world
+from decisions.worlds import AS_OF, ERP_ARTIFACT, lot_fact, order_fact, ready_world
 from flooreplay.api import app
 from flooreplay.db import session_scope
 from flooreplay.decisions import service
 from flooreplay.decisions.models import DecisionEvaluation, DecisionSourceArtifact
-from flooreplay.decisions.policy import DEFAULT_POLICY_V1, policy_digest
+from flooreplay.decisions.policy import DEFAULT_POLICY_V1, DEFAULT_POLICY_V2, policy_digest
 from flooreplay.decisions.replay import replay
 from flooreplay.decisions.types import FactKind, Recommendation
 
 CUTOFF = "2026-03-02T09:00:00%2B00:00"
-DEFAULT_DIGEST = policy_digest(DEFAULT_POLICY_V1)
+DEFAULT_DIGEST = policy_digest(DEFAULT_POLICY_V2)
 
 
 def test_order_summaries_carry_the_order_request_and_latest_outcome() -> None:
@@ -69,8 +69,8 @@ def test_decision_view_replays_without_storing_anything() -> None:
     assert view["settled"] is True
     assert view["policy"] == {
         "digest": DEFAULT_DIGEST,
-        "label": DEFAULT_POLICY_V1.label,
-        "engine_version": DEFAULT_POLICY_V1.engine_version,
+        "label": DEFAULT_POLICY_V2.label,
+        "engine_version": DEFAULT_POLICY_V2.engine_version,
     }
     assert view["gate"]["state"] == "READY"
     assert view["recommendation"]["outcome"] == "ACCEPT"
@@ -100,6 +100,7 @@ def test_decision_view_uses_the_order_revision_visible_at_each_cutoff() -> None:
     owner, _ = client_for("owner")
     ws = owner_workspace(owner)
     seed_world(ws)
+    saved = owner.post(f"{ROUTE}/evaluate?workspace_id={ws}", json=evaluate_body()).json()
     corrected_at = KNOWN_AT + timedelta(days=1)
     with session_scope() as session:
         original, = service.load_facts(session, ws, kinds=[FactKind.ORDER_REQUEST])
@@ -117,6 +118,57 @@ def test_decision_view_uses_the_order_revision_visible_at_each_cutoff() -> None:
     assert earlier["ship_date"] == "2026-03-30"
     assert later["ship_date"] == "2026-03-28"
     assert original.id in {fact["id"] for fact in later["facts"]}
+    [summary] = owner.get(f"{ROUTE}/orders", params={"workspace_id": ws}).json()["items"]
+    assert summary["ship_date"] == "2026-03-30"
+    assert summary["latest"]["evaluation_id"] == saved["id"]
+
+
+def test_new_replay_digest_is_independent_of_unrelated_workspace_orders() -> None:
+    owner, _ = client_for("owner")
+    ws = owner_workspace(owner)
+    seed_world(ws)
+    path = f"{ROUTE}/evaluate?workspace_id={ws}"
+    previous = owner.post(path, json=evaluate_body()).json()
+    with session_scope() as session:
+        service.append_fact(session, order_fact("unrelated", order_id="O2"),
+                            workspace_id=ws, trusted_known_at=KNOWN_AT)
+    repeated = owner.post(path, json=evaluate_body()).json()
+    assert repeated["id"] == previous["id"]
+    assert repeated["decision_digest"] == previous["decision_digest"]
+
+
+def test_timeline_keeps_old_material_and_uses_the_requested_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flooreplay.decisions import views
+
+    owner, _ = client_for("owner")
+    ws = owner_workspace(owner)
+    world = seed_world(ws)
+    line = DEFAULT_POLICY_V2.capacity.eligible_lines[0]
+    narrow = DEFAULT_POLICY_V2.model_copy(update={
+        "capacity": DEFAULT_POLICY_V2.capacity.model_copy(update={"eligible_lines": (line,)}),
+    })
+    at = KNOWN_AT + timedelta(minutes=30)
+    bom = world.get("w-bom")
+    with session_scope() as session:
+        policy = service.store_policy(session, ws, narrow)
+        service.append_facts(session, [
+            bom.model_copy(update={"id": "new-bom", "valid_from": at,
+                                   "payload": {**bom.payload, "fabric_quality": "NEW"}}),
+            lot_fact("new-lot", "LOT-NEW", "NAVY", quality="NEW", valid_from=at),
+        ], workspace_id=ws, trusted_known_at=at)
+
+    endpoint = f"{ROUTE}/orders/O1/timeline"
+    params = {"workspace_id": ws, "policy": policy}
+    history = owner.get(endpoint, params=params).json()["events"]
+    assert {"w-lot-navy", "new-lot"} <= {event["fact_id"] for event in history}
+    assert {event["entity_key"].split(":")[1] for event in history if event["kind"] == "line_capacity"} == {line}
+    monkeypatch.setattr(views, "TIMELINE_EVENT_LIMIT", 2)
+    page = owner.get(endpoint, params=params).json()
+    cursor = page["next_before"]
+    earlier = owner.get(endpoint, params={**params, "before": cursor["known_at"], "before_id": cursor["fact_id"]}).json()
+    assert [event["fact_id"] for event in earlier["events"] + page["events"]] == [
+        event["fact_id"] for event in history[-4:]
+    ]
 
 
 def test_decision_view_matches_the_stored_evaluation_and_lists_records() -> None:
@@ -230,7 +282,7 @@ def test_policy_list_always_offers_the_default_and_names_the_adopted_one() -> No
     candidate = candidate_policy()
     run = owner.post(
         f"{ROUTE}/regression-runs?workspace_id={ws}",
-        json={"baseline": DEFAULT_POLICY_V1.model_dump(mode="json"), "candidate": candidate.model_dump(mode="json")},
+        json={"baseline": DEFAULT_POLICY_V2.model_dump(mode="json"), "candidate": candidate.model_dump(mode="json")},
     ).json()
     after_run = owner.get(f"{ROUTE}/policies?workspace_id={ws}").json()
     assert after_run["adopted"] == DEFAULT_DIGEST
@@ -253,9 +305,9 @@ def test_regression_run_views_name_each_case_and_the_engine_version() -> None:
     candidate = candidate_policy()
     run = owner.post(
         f"{ROUTE}/regression-runs?workspace_id={ws}",
-        json={"baseline": DEFAULT_POLICY_V1.model_dump(mode="json"), "candidate": candidate.model_dump(mode="json")},
+        json={"baseline": DEFAULT_POLICY_V2.model_dump(mode="json"), "candidate": candidate.model_dump(mode="json")},
     ).json()
-    assert run["engine_version"] == DEFAULT_POLICY_V1.engine_version
+    assert run["engine_version"] == DEFAULT_POLICY_V2.engine_version
     assert [(c["case_id"], c["title"]) for c in run["cases"]] == [(case_id, "ready case")]
 
     listed = owner.get(
@@ -319,9 +371,23 @@ def test_stored_coverage_lets_a_known_zero_colour_through_the_gate() -> None:
 
     assert view["records"] == []
     old_detail = owner.get(f"{ROUTE}/evaluations/{old_id}?workspace_id={ws}").json()
+    assert [item["evaluation_id"] for item in view["saved_evaluations"]] == [old_id]
     assert old_detail["reconstruction"]["matches"] is True
     assert old_detail["reconstruction"]["result"]["gate"]["state"] == "INCOMPLETE"
     assert [record["reason"] for record in old_detail["records"]] == ["Stock coverage unconfirmed."]
+    params = {"workspace_id": ws, "evaluation": old_id}
+    pinned = owner.get(f"{ROUTE}/orders/O1", params=params).json()
+    assert pinned["decision_digest"] == old_result.decision_digest
+    assert pinned["policy"]["engine_version"] == "decision-v1"
+    assert pinned["recordable"] is False
+    assert [record["reason"] for record in pinned["records"]] == ["Stock coverage unconfirmed."]
+    old_link = owner.get(f"{ROUTE}/orders/O1", params={
+        "workspace_id": ws, "cutoff": cutoff.isoformat(), "policy": old_result.policy_digest,
+    }).json()
+    assert old_link["evaluation_id"] == old_id
+    assert owner.get(f"{ROUTE}/orders/OTHER", params=params).status_code == 404
+    stranger, _ = client_for("reviewer")
+    assert stranger.get(f"{ROUTE}/orders/O1", params=params).status_code == 404
 
     evaluation = owner.post(f"{ROUTE}/evaluate?workspace_id={ws}", json=evaluate_body()).json()
     assert evaluation["id"] != old_id

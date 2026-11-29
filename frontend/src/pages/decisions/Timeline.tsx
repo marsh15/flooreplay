@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/components/Auth'
 import { FactDrawer } from '@/components/decisions/FactDrawer'
 import { KnowledgeScrubber } from '@/components/decisions/KnowledgeScrubber'
@@ -9,12 +9,18 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { useDecisionWorkspace } from '@/lib/decision-workspace'
 import { getOrderDecision, getOrderTimeline } from '@/lib/decisions'
+import type { TimelineCursor } from '@/lib/decisions-types'
 import { formatInstant } from '@/lib/status'
 
-function closestIndex(times: string[], instant: number) {
+function utcKey(instant: string) {
+  return instant.replace(/(?:\.(\d+))?Z$/, (_, digits: string = '') => `.${digits.padEnd(6, '0')}Z`)
+}
+
+function closestIndex(times: string[], instant: string) {
+  const target = utcKey(instant)
   let result = 0
   for (let index = 0; index < times.length; index += 1) {
-    if (new Date(times[index]).getTime() <= instant) result = index
+    if (utcKey(times[index]) <= target) result = index
   }
   return result
 }
@@ -32,22 +38,24 @@ export function Timeline() {
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedCutoff = searchParams.get('cutoff')
   const policy = searchParams.get('policy') ?? undefined
+  const evaluation = searchParams.get('evaluation') ?? undefined
   const validCutoff = isUtcIso(requestedCutoff) ? requestedCutoff : undefined
   const invalidCutoff = requestedCutoff !== null && validCutoff === undefined
   const { user, epoch } = useAuth()
   const workspace = useDecisionWorkspace()
   const [factId, setFactId] = useState<string | null>(null)
-  const timeline = useQuery({
-    queryKey: ['order-timeline', user?.id ?? 'public', epoch, workspace, orderId],
-    queryFn: () => getOrderTimeline(orderId),
+  const timeline = useInfiniteQuery({
+    queryKey: ['order-timeline', user?.id ?? 'public', epoch, workspace, orderId, policy],
+    initialPageParam: null as TimelineCursor | null,
+    queryFn: ({ pageParam }) => getOrderTimeline(orderId, policy, pageParam),
+    getNextPageParam: (page) => page.next_before ?? undefined,
     enabled: Boolean(orderId),
   })
-  const times = useMemo(() => timeline.data?.knowledge_times ?? [], [timeline.data])
+  const pages = useMemo(() => timeline.data?.pages.slice().reverse() ?? [], [timeline.data])
+  const times = useMemo(() => [...new Set(pages.flatMap((page) => page.knowledge_times))], [pages])
+  const events = useMemo(() => pages.flatMap((page) => page.events), [pages])
   const index = useMemo(
-    () =>
-      validCutoff
-        ? closestIndex(times, new Date(validCutoff).getTime())
-        : Math.max(0, times.length - 1),
+    () => (validCutoff ? closestIndex(times, validCutoff) : Math.max(0, times.length - 1)),
     [times, validCutoff],
   )
   const selectedTime = times[index]
@@ -61,8 +69,16 @@ export function Timeline() {
       orderId,
       replayCutoff ?? 'latest',
       policy ?? 'adopted',
+      evaluation,
+      factId,
     ],
-    queryFn: () => getOrderDecision(orderId, { cutoff: replayCutoff, policy }),
+    queryFn: () =>
+      getOrderDecision(orderId, {
+        cutoff: replayCutoff,
+        policy,
+        evaluation,
+        evidence: factId ?? undefined,
+      }),
     enabled: Boolean(orderId && timeline.data && replayCutoff),
   })
   function changeCutoff(nextIndex: number) {
@@ -70,12 +86,15 @@ export function Timeline() {
     if (next) {
       const updated = new URLSearchParams(searchParams)
       updated.set('cutoff', next)
+      updated.delete('evaluation')
+      setFactId(null)
       setSearchParams(updated, { replace: true })
     }
   }
   const decisionParams = new URLSearchParams()
   if (replayCutoff) decisionParams.set('cutoff', replayCutoff)
   if (policy) decisionParams.set('policy', policy)
+  if (evaluation) decisionParams.set('evaluation', evaluation)
   const decisionQuery = decisionParams.size ? `?${decisionParams.toString()}` : ''
 
   if (timeline.isPending)
@@ -84,7 +103,7 @@ export function Timeline() {
         Loading knowledge timeline…
       </p>
     )
-  if (timeline.isError)
+  if (timeline.isError && !timeline.data)
     return (
       <Alert variant="limit">
         <div className="space-y-2">
@@ -130,7 +149,7 @@ export function Timeline() {
         ) : (
           <p role="status">No knowledge times are recorded for this order.</p>
         )}
-        {decision.isPending && (
+        {replayCutoff && decision.isPending && (
           <p role="status" aria-busy="true">
             Replaying the decision…
           </p>
@@ -167,11 +186,24 @@ export function Timeline() {
         title="Knowledge events"
         detail="Events are ordered by when the system learned each fact."
       >
-        {timeline.data.events.length ? (
+        {timeline.hasNextPage && (
+          <Button
+            variant="outline"
+            className="mb-4"
+            disabled={timeline.isFetchingNextPage}
+            onClick={() => void timeline.fetchNextPage()}
+          >
+            {timeline.isFetchingNextPage ? 'Loading earlier events…' : 'Load earlier events'}
+          </Button>
+        )}
+        {timeline.isFetchNextPageError && (
+          <Alert variant="limit">Earlier events could not be loaded.</Alert>
+        )}
+        {events.length ? (
           <ol className="space-y-0 border-l-2 border-foreground pl-4">
-            {timeline.data.events.map((event, index) => (
+            {events.map((event) => (
               <li
-                key={`${event.fact_id}:${index}`}
+                key={event.fact_id}
                 className="relative border-b border-border py-4 last:border-b-0"
               >
                 <span
@@ -193,7 +225,7 @@ export function Timeline() {
                   variant="link"
                   className="h-auto px-0 py-1"
                   onClick={() => {
-                    if (replayCutoff && Date.parse(event.known_at) > Date.parse(replayCutoff))
+                    if (replayCutoff && utcKey(event.known_at) > utcKey(replayCutoff))
                       changeCutoff(times.indexOf(event.known_at))
                     setFactId(event.fact_id)
                   }}

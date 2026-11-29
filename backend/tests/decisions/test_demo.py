@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from flooreplay.api import app
 from flooreplay.db import session_scope
 from flooreplay.decisions import demo
-from flooreplay.decisions.policy import DEFAULT_POLICY_V1, policy_digest
+from flooreplay.decisions.policy import DEFAULT_POLICY_V2, policy_digest
 from flooreplay.decisions.replay import replay
 from flooreplay.decisions.snapshot import snapshot_at
 from flooreplay.decisions.types import ConstraintId, ConstraintStatus
@@ -20,7 +20,7 @@ WS = demo.WORKSPACE
 def run(order_id: str, hour: int, minute: int = 0):  # type: ignore[no-untyped-def]
     cutoff = demo.ist(hour, minute)
     known = [f for f in demo.demo_facts() if f.known_at <= cutoff]
-    return replay(snapshot_at(known, cutoff), order_id, DEFAULT_POLICY_V1, demo.erp_coverage())
+    return replay(snapshot_at(known, cutoff), order_id, DEFAULT_POLICY_V2, demo.erp_coverage())
 
 
 def test_the_conflicting_stock_story_resolves_after_qa_reviews_it() -> None:
@@ -120,7 +120,7 @@ def test_an_anonymous_visitor_can_walk_the_whole_demo() -> None:
     assert timeline["knowledge_times"] == sorted(timeline["knowledge_times"])
 
     policies = visitor.get(f"{ROUTE}/policies?workspace_id={WS}").json()
-    assert policies["adopted"] == policy_digest(DEFAULT_POLICY_V1)
+    assert policies["adopted"] == policy_digest(DEFAULT_POLICY_V2)
     candidate = next(p for p in policies["items"] if p["policy_digest"] != policies["adopted"])
     runs = visitor.get(f"{ROUTE}/regression-runs?workspace_id={WS}&candidate={candidate['policy_digest']}").json()
     classes = {case["case_id"]: case["classification"] for case in runs["items"][0]["cases"]}

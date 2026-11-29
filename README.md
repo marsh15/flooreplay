@@ -23,6 +23,7 @@ The public demo is read-only. Use an owner account and a private workspace to pu
 
 - **Intake.** CSV preview validates the column mapping, units, dates and stock coverage. Publishing stores the source file and append-only facts. `valid_from` records when the evidence was true. PostgreSQL stamps `known_at` when the application learns it.
 - **Replay.** FastAPI selects the evidence known at the cutoff. The engine evaluates the evidence gate and the fabric, safety stock, trims, sewing capacity, overtime and approval constraints under a versioned policy. The same inputs produce the same decision digest.
+- **History.** Saved links open the original evaluation and its human decisions. The timeline supports earlier pages, and the order list shows order fields from the same cutoff as its displayed outcome.
 - **Review.** A person records the outcome and reason against the displayed replay. The replay lab compares policies on frozen cases and a workspace owner can adopt the candidate after reviewing regressions.
 - **Note extraction.** Optional server-side providers propose structured signals from English, Tamil and Tanglish notes. Deterministic checks validate the signals and queue failures for review. The web app does not invoke v2 extraction, and order replay runs without a model.
 

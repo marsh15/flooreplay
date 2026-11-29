@@ -33,7 +33,7 @@ from flooreplay.decisions.models import (
     FactRow,
     RegressionRun,
 )
-from flooreplay.decisions.policy import DEFAULT_POLICY_V1, PolicyDocument, policy_digest
+from flooreplay.decisions.policy import DEFAULT_POLICY_V2, PolicyDocument, policy_digest
 from flooreplay.decisions.types import Fact, FactKind, Recommendation, SourceProfile
 
 WORKSPACE = "public-demo"
@@ -285,7 +285,7 @@ def demo_facts() -> list[Fact]:
 
 def candidate_policy() -> PolicyDocument:
     """Tiruppur v2 (candidate): a thinner safety floor and a lower overtime cap."""
-    data = DEFAULT_POLICY_V1.model_dump(mode="json")
+    data = DEFAULT_POLICY_V2.model_dump(mode="json")
     data["label"] = "Tiruppur candidate v2"
     data["fabric"]["safety_floor_pct"] = "0.02"
     data["capacity"]["ot_cap_hours_per_line_day"] = 1
@@ -441,7 +441,7 @@ def seed_demo(session: Session, workspace_id: str = WORKSPACE) -> dict[str, int]
         counts["facts"] += len(batch)
 
     candidate = candidate_policy()
-    for policy in (DEFAULT_POLICY_V1, candidate):
+    for policy in (DEFAULT_POLICY_V2, candidate):
         before = len(service.list_stored_policies(session, workspace_id))
         service.store_policy(session, workspace_id, policy)
         counts["policies"] += len(service.list_stored_policies(session, workspace_id)) - before
@@ -463,11 +463,11 @@ def seed_demo(session: Session, workspace_id: str = WORKSPACE) -> dict[str, int]
                 DecisionEvaluation.workspace_id == workspace_id,
                 DecisionEvaluation.order_id == order_id,
                 DecisionEvaluation.cutoff == cutoff,
-                DecisionEvaluation.policy_digest == policy_digest(DEFAULT_POLICY_V1),
+                DecisionEvaluation.policy_digest == policy_digest(DEFAULT_POLICY_V2),
             )
         )
         if known is None and service.is_settled(session, workspace_id, cutoff):
-            service.evaluate_order(session, workspace_id, order_id, cutoff, DEFAULT_POLICY_V1)
+            service.evaluate_order(session, workspace_id, order_id, cutoff, DEFAULT_POLICY_V2)
             counts["evaluations"] += 1
 
     if session.scalar(
@@ -476,7 +476,7 @@ def seed_demo(session: Session, workspace_id: str = WORKSPACE) -> dict[str, int]
             RegressionRun.candidate_policy_digest == policy_digest(candidate),
         )
     ) is None:
-        service.run_regression(session, workspace_id, DEFAULT_POLICY_V1, candidate)
+        service.run_regression(session, workspace_id, DEFAULT_POLICY_V2, candidate)
         counts["runs"] += 1
     return counts
 
@@ -517,7 +517,7 @@ def classify_cases() -> dict[str, str]:
         return out
 
     compared = compare_cases(
-        verdicts(DEFAULT_POLICY_V1),
+        verdicts(DEFAULT_POLICY_V2),
         verdicts(candidate_policy()),
         baseline_suite_digest="demo",
         candidate_suite_digest="demo",

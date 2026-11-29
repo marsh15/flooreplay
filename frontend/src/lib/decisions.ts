@@ -19,6 +19,7 @@ import type {
   ReviewItem,
   ReviewItemsResponse,
   StartRegressionRunBody,
+  TimelineCursor,
 } from '@/lib/decisions-types'
 
 /**
@@ -55,6 +56,7 @@ export async function listOrders(): Promise<OrdersResponse> {
       total_qty: item.total_qty ?? NOT_RECORDED,
       latest: item.latest
         ? {
+            evaluation_id: item.latest.evaluation_id,
             outcome: item.latest.outcome,
             gate_state: item.latest.gate_state,
             cutoff: item.latest.cutoff,
@@ -67,15 +69,23 @@ export async function listOrders(): Promise<OrdersResponse> {
 
 export function getOrderDecision(
   orderId: string,
-  options: { cutoff?: string; policy?: string } = {},
+  options: { cutoff?: string; policy?: string; evaluation?: string; evidence?: string } = {},
 ): Promise<DecisionView> {
-  return apiRequest(
-    scoped(`/orders/${pathId(orderId)}`, { cutoff: options.cutoff, policy: options.policy }),
-  )
+  return apiRequest(scoped(`/orders/${pathId(orderId)}`, options))
 }
 
-export function getOrderTimeline(orderId: string): Promise<DecisionTimeline> {
-  return apiRequest(scoped(`/orders/${pathId(orderId)}/timeline`))
+export function getOrderTimeline(
+  orderId: string,
+  policy?: string,
+  before?: TimelineCursor | null,
+): Promise<DecisionTimeline> {
+  return apiRequest(
+    scoped(`/orders/${pathId(orderId)}/timeline`, {
+      policy,
+      before: before?.known_at,
+      before_id: before?.fact_id,
+    }),
+  )
 }
 
 export function recordDecision(orderId: string, body: RecordDecisionBody): Promise<DecisionRecord> {

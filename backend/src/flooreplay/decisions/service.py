@@ -7,12 +7,12 @@ the full correction graph at write time, and the database clock.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 
 import psycopg.errors
 from pydantic import ValidationError
-from sqlalchemy import func, select, text
+from sqlalchemy import Select, and_, func, or_, select, text
 from sqlalchemy.exc import DataError, DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
@@ -33,10 +33,13 @@ from flooreplay.decisions.models import (
     StoredPolicy,
 )
 from flooreplay.decisions.policy import (
+    CURRENT_ENGINE_VERSION,
     DEFAULT_POLICY_V1,
-    ENGINE_VERSION,
+    DEFAULT_POLICY_V2,
+    PREDICATES_BY_ENGINE,
     PolicyDocument,
     policy_digest,
+    sewing_days,
 )
 from flooreplay.decisions.replay import ReplayResult, replay
 from flooreplay.decisions.types import (
@@ -328,6 +331,69 @@ def snapshot_at(session: Session, workspace_id: str, cutoff: datetime) -> snapsh
     return snapshots.snapshot_at(load_facts(session, workspace_id, known_by=cutoff), cutoff)
 
 
+def _valid_payloads(facts: Sequence[Fact]) -> Iterator[fact_rules.Payload]:
+    for fact in facts:
+        try:
+            yield fact_rules.parse_payload(fact)
+        except fact_rules.FactValidationError:
+            continue  # The snapshot reports malformed evidence to the gate.
+
+
+def load_order_evidence(
+    session: Session, workspace_id: str, order_id: str, cutoff: datetime, policy: PolicyDocument
+) -> list[Fact]:
+    """Load the order's historical evidence, including every revision of matching entities."""
+    orders = load_facts(session, workspace_id, kinds=[FactKind.ORDER_REQUEST],
+                        entity_keys=[ORDER_KEY_PREFIX + order_id], known_by=cutoff)
+    requests = [payload for payload in _valid_payloads(orders) if isinstance(payload, fact_rules.OrderRequestPayload)]
+    styles = {order.style_id for order in requests}
+    if not styles:
+        return orders
+    boms = load_facts(session, workspace_id, kinds=[FactKind.BOM],
+                      entity_keys=[f"bom:{style}" for style in styles], known_by=cutoff)
+    qualities = {payload.fabric_quality for payload in _valid_payloads(boms) if isinstance(payload, fact_rules.BomPayload)}
+    days: set[str] = set()
+    for order in requests:
+        try:
+            days.update(day.isoformat() for day in sewing_days(policy.capacity, order.ship_date))
+        except OverflowError:
+            continue  # The gate reports the invalid production window.
+
+    def stock_keys(kind: FactKind) -> Select[str]:
+        return select(FactRow.entity_key).where(
+            FactRow.workspace_id == workspace_id, FactRow.known_at <= cutoff,
+            FactRow.kind == kind.value, FactRow.payload["fabric_quality"].astext.in_(qualities),
+        )
+
+    lines = policy.capacity.eligible_lines
+    key = FactRow.entity_key
+    kind = FactRow.kind
+    related = select(FactRow).where(
+        FactRow.workspace_id == workspace_id, FactRow.known_at <= cutoff,
+        or_(
+            and_(kind == FactKind.TRIM_STATUS.value, func.split_part(key, ":", 2).in_(styles)),
+            and_(kind == FactKind.LINE_CAPACITY.value, func.split_part(key, ":", 2).in_(lines),
+                 func.split_part(key, ":", 3).in_(days)),
+            and_(kind == FactKind.LINE_COMMITMENT.value, func.split_part(key, ":", 3).in_(lines),
+                 func.split_part(key, ":", 4).in_(days)),
+            and_(kind == FactKind.FABRIC_ALLOCATION.value, func.split_part(key, ":", 3).in_(qualities)),
+            and_(kind.in_([FactKind.FABRIC_INBOUND.value, FactKind.RESOLUTION.value]),
+                 key.in_(stock_keys(FactKind.FABRIC_INBOUND))),
+            and_(kind.in_([FactKind.FABRIC_LOT.value, FactKind.FABRIC_QC.value, FactKind.RESOLUTION.value]),
+                 key.in_(stock_keys(FactKind.FABRIC_LOT))),
+        ),
+    )
+    return [*orders, *boms, *(_row_to_fact(row) for row in session.scalars(related))]
+
+
+def replay_evidence(
+    session: Session, workspace_id: str, order_id: str, cutoff: datetime, policy: PolicyDocument
+) -> list[Fact]:
+    if policy.engine_version == CURRENT_ENGINE_VERSION:
+        return load_order_evidence(session, workspace_id, order_id, cutoff, policy)
+    return load_facts(session, workspace_id, known_by=cutoff)
+
+
 def load_coverage(
     session: Session, workspace_id: str, cutoff: datetime, *, artifact_id: str | None = None
 ) -> dict[str, CoverageDecl]:
@@ -427,11 +493,11 @@ def evaluate_order(
     Pure replay only: no model provider is called. An unsettled cutoff is refused, because a
     late commit could still change the snapshot under a stored evaluation.
     """
-    if policy.engine_version != ENGINE_VERSION:
+    if policy.engine_version not in PREDICATES_BY_ENGINE:
         raise ServiceError("ENGINE_UNSUPPORTED", f"engine {policy.engine_version} is not supported", 422)
     if not is_settled(session, workspace_id, cutoff):
         raise ServiceError("CUTOFF_NOT_SETTLED", "The cutoff has not settled. Try the replay again shortly.", 422)
-    snapshot = snapshot_at(session, workspace_id, cutoff)
+    snapshot = snapshots.snapshot_at(replay_evidence(session, workspace_id, order_id, cutoff, policy), cutoff)
     result = replay(snapshot, order_id, policy, load_coverage(session, workspace_id, cutoff))
 
     existing = _find_evaluation(session, workspace_id, result, order_id, cutoff)
@@ -491,6 +557,7 @@ def record_decision(
     actor: str,
     *,
     idempotency_key: str | None = None,
+    require_current_engine: bool = False,
 ) -> DecisionRecord:
     """Append a human final decision against a stored evaluation.
 
@@ -533,6 +600,8 @@ def record_decision(
     existing = _decision_retry(session, row)
     if existing is not None:
         return existing
+    if require_current_engine and evaluation.engine_version != CURRENT_ENGINE_VERSION:
+        raise ServiceError("ENGINE_RETIRED", "Replay with the current engine before recording a decision.", 409)
     try:
         with session.begin_nested():
             session.add(row)
@@ -554,7 +623,10 @@ def reconstruct(session: Session, workspace_id: str, evaluation_id: str) -> Reco
     evaluation = _load_evaluation(session, workspace_id, evaluation_id)
     policy = PolicyDocument.model_validate(evaluation.policy)
     policy_matches = policy_digest(policy) == evaluation.policy_digest
-    snapshot = snapshot_at(session, workspace_id, evaluation.cutoff)
+    snapshot = snapshots.snapshot_at(
+        replay_evidence(session, workspace_id, evaluation.order_id, evaluation.cutoff, policy),
+        evaluation.cutoff,
+    )
     # The stored gate names the only coverage declaration the replay used. Older replays
     # that ignored coverage recorded null, so they can be reproduced with no declaration.
     coverage: dict[str, CoverageDecl] = {}
@@ -880,6 +952,8 @@ def adopt_policy(
     )
     if stored is None or policy_digest(PolicyDocument.model_validate(stored.policy)) != run.candidate_policy_digest:
         raise ServiceError("POLICY_DIGEST_MISMATCH", "the candidate policy does not match the run", 409)
+    if stored.engine_version != CURRENT_ENGINE_VERSION:
+        raise ServiceError("ENGINE_RETIRED", "Adopt a policy that uses the current replay engine.", 409)
 
     regression_ids: list[str] = []
     for item in run.results:
@@ -929,6 +1003,14 @@ def adopt_policy(
 # ---------------------------------------------------------------------------
 
 ORDER_KEY_PREFIX = "order:"
+
+
+def order_exists(session: Session, workspace_id: str, order_id: str) -> bool:
+    exists = select(FactRow.id).where(
+        FactRow.workspace_id == workspace_id, FactRow.kind == FactKind.ORDER_REQUEST.value,
+        FactRow.entity_key == ORDER_KEY_PREFIX + order_id,
+    ).exists()
+    return bool(session.scalar(select(exists)))
 
 
 def list_order_ids(session: Session, workspace_id: str) -> list[str]:
@@ -989,20 +1071,30 @@ def store_policy(session: Session, workspace_id: str, policy: PolicyDocument) ->
     return _store_policy(session, workspace_id, policy)
 
 
-def adopted_policy_digest(session: Session, workspace_id: str) -> str:
-    """The most recently adopted policy, or the built-in default if none was ever adopted."""
+def adopted_policy(session: Session, workspace_id: str) -> PolicyDocument:
+    """Run adopted parameters on the current engine, preserving the original policy document."""
     latest = session.scalar(
         select(PolicyAdoption.policy_digest)
         .where(PolicyAdoption.workspace_id == workspace_id)
         .order_by(PolicyAdoption.created_at.desc(), PolicyAdoption.id.desc())
         .limit(1)
     )
-    return latest if latest is not None else policy_digest(DEFAULT_POLICY_V1)
+    if latest is None:
+        return DEFAULT_POLICY_V2
+    policy = load_policy(session, workspace_id, latest)
+    return policy.model_copy(update={"engine_version": CURRENT_ENGINE_VERSION})
+
+
+def adopted_policy_digest(session: Session, workspace_id: str) -> str:
+    return policy_digest(adopted_policy(session, workspace_id))
 
 
 def resolve_policy(session: Session, workspace_id: str, digest: str | None) -> PolicyDocument:
     """The policy a request names; no name means the adopted policy. The default needs no row."""
-    wanted = digest if digest is not None else adopted_policy_digest(session, workspace_id)
-    if wanted == policy_digest(DEFAULT_POLICY_V1):
-        return DEFAULT_POLICY_V1
-    return load_policy(session, workspace_id, wanted)
+    active = adopted_policy(session, workspace_id)
+    if digest is None or digest == policy_digest(active):
+        return active
+    for default in (DEFAULT_POLICY_V1, DEFAULT_POLICY_V2):
+        if digest == policy_digest(default):
+            return default
+    return load_policy(session, workspace_id, digest)

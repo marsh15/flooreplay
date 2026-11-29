@@ -48,6 +48,7 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedCutoff = searchParams.get('cutoff')
   const policy = searchParams.get('policy') ?? undefined
+  const evaluation = searchParams.get('evaluation') ?? undefined
   const cutoff = isUtcIso(requestedCutoff) ? requestedCutoff : undefined
   const invalidCutoff = requestedCutoff !== null && cutoff === undefined
   const { user, epoch } = useAuth()
@@ -57,8 +58,8 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
   const attempt = useRef<{ request: string; key: string } | null>(null)
   const queryPrefix = ['order-decision', user?.id ?? 'public', epoch, workspace, orderId]
   const decision = useQuery({
-    queryKey: [...queryPrefix, cutoff ?? 'latest', policy ?? 'adopted'],
-    queryFn: () => getOrderDecision(orderId, { cutoff, policy }),
+    queryKey: [...queryPrefix, cutoff ?? 'latest', policy ?? 'adopted', evaluation],
+    queryFn: () => getOrderDecision(orderId, { cutoff, policy, evaluation }),
     enabled: Boolean(orderId),
     refetchOnReconnect: Boolean(cutoff),
     refetchOnWindowFocus: Boolean(cutoff),
@@ -91,9 +92,10 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
   const savedId = lastSaved?.digest === view.decision_digest ? lastSaved.id : undefined
   const replayChanged = record.error instanceof ApiError && record.error.code === 'REPLAY_CHANGED'
   function submitDecision(finalOutcome: Outcome, reason: string) {
-    if (!canRecord || !view.settled || record.isPending) return
+    if (!canRecord || view.recordable === false || !view.settled || record.isPending) return
     const body = {
       cutoff: view.cutoff,
+      evaluation_id: view.evaluation_id ?? undefined,
       policy_digest: view.policy.digest,
       decision_digest: view.decision_digest,
       final_outcome: finalOutcome,
@@ -110,11 +112,13 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
           const pinned = new URLSearchParams(searchParams)
           pinned.set('cutoff', body.cutoff)
           pinned.set('policy', body.policy_digest)
-          const replayKey = [...queryPrefix, body.cutoff, body.policy_digest]
+          if (saved.evaluation_id) pinned.set('evaluation', saved.evaluation_id)
+          const replayKey = [...queryPrefix, body.cutoff, body.policy_digest, saved.evaluation_id]
           queryClient.setQueryData<DecisionView>(replayKey, (previous = view) => {
             if (previous.decision_digest !== body.decision_digest) return previous
             return {
               ...previous,
+              evaluation_id: saved.evaluation_id ?? previous.evaluation_id,
               records: [...previous.records.filter((item) => item.id !== saved.id), saved],
             }
           })
@@ -138,9 +142,18 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
   const timelineParams = new URLSearchParams()
   if (cutoff) timelineParams.set('cutoff', cutoff)
   if (policy) timelineParams.set('policy', policy)
+  if (evaluation) {
+    timelineParams.set('cutoff', view.cutoff)
+    timelineParams.set('policy', view.policy.digest)
+    timelineParams.set('evaluation', evaluation)
+  }
   const timelineQuery = timelineParams.size ? `?${timelineParams.toString()}` : ''
   const adoptedParams = new URLSearchParams(searchParams)
   adoptedParams.delete('policy')
+  adoptedParams.delete('evaluation')
+  if (evaluation) adoptedParams.set('cutoff', view.cutoff)
+  const otherSaved =
+    view.saved_evaluations?.filter((item) => item.evaluation_id !== view.evaluation_id) ?? []
   return (
     <div className="space-y-8">
       <PageHeader
@@ -151,9 +164,14 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
         }
         actions={
           <>
-            {policy && (
+            {(policy || evaluation) && (
               <Button asChild variant="outline">
                 <Link to={{ search: adoptedParams.toString() }}>Replay with adopted policy</Link>
+              </Button>
+            )}
+            {evaluation && (
+              <Button asChild variant="outline">
+                <Link to={{ search: '' }}>Replay latest evidence</Link>
               </Button>
             )}
             <Button asChild variant="outline">
@@ -178,8 +196,7 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
       )}
       <div className="flex flex-wrap gap-x-6 gap-y-2 border-y-2 border-foreground py-3 text-sm">
         <span>
-          <strong>Ship date:</strong>{' '}
-          {view.ship_date ?? 'Not recorded'}
+          <strong>Ship date:</strong> {view.ship_date ?? 'Not recorded'}
         </span>
         <span>
           <strong>Policy:</strong> {view.policy.label}
@@ -276,6 +293,29 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
           <p role="status">No constraints were evaluated.</p>
         )}
       </Section>
+      {otherSaved.length > 0 && (
+        <Section title="Earlier recorded decisions">
+          <ul className="space-y-2 text-sm">
+            {otherSaved.map((item) => (
+              <li key={item.evaluation_id}>
+                <Button asChild variant="link" className="h-auto p-0">
+                  <Link
+                    to={{
+                      search: new URLSearchParams({
+                        cutoff: item.cutoff,
+                        policy: item.policy_digest,
+                        evaluation: item.evaluation_id,
+                      }).toString(),
+                    }}
+                  >
+                    Recorded decision · {formatInstant(item.cutoff)}
+                  </Link>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
       <Section
         title="Record the final decision"
         detail="A final outcome and a written reason are stored with the replay cutoff."
@@ -286,10 +326,13 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
             is read only.
           </Alert>
         )}
-        {canRecord && !view.settled && (
+        {canRecord && view.recordable === false && (
+          <Alert variant="info">Replay with the adopted policy to record a new decision.</Alert>
+        )}
+        {canRecord && view.recordable !== false && !view.settled && (
           <Alert variant="info">Choose a settled cutoff to record a decision.</Alert>
         )}
-        {canRecord && view.settled && (
+        {canRecord && view.recordable !== false && view.settled && (
           <div className="max-w-2xl space-y-4 rounded-sm border border-border bg-card p-4">
             {record.isError && (
               <Alert variant="destructive">

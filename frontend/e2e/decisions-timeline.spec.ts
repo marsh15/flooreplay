@@ -40,3 +40,50 @@ test('knowledge scrubber uses IST, updates the exact cutoff and supports keyboar
   const axe = await new AxeBuilder({ page }).analyze()
   expect(axe.violations).toEqual([])
 })
+
+test('timeline pages older evidence and distinguishes events a microsecond apart', async ({
+  page,
+}) => {
+  const earlier = '2026-10-22T04:06:00.123456Z'
+  const later = '2026-10-22T04:06:00.123457Z'
+  const first = { ...timeline.events[0], known_at: earlier, fact_id: 'first-microsecond' }
+  const second = { ...timeline.events[0], known_at: later, fact_id: 'second-microsecond' }
+  const queries: URLSearchParams[] = []
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/orders/POLO-221/timeline')) {
+      const before = url.searchParams.get('before')
+      queries.push(url.searchParams)
+      return route.fulfill({
+        json: before
+          ? { knowledge_times: [earlier], events: [first] }
+          : { knowledge_times: [later], events: [second], next_before: second },
+      })
+    }
+    if (url.pathname.endsWith('/orders/POLO-221')) {
+      queries.push(url.searchParams)
+      return route.fulfill({ json: decision })
+    }
+    return route.fulfill({ status: 503, json: {} })
+  })
+  await page.goto(
+    `/orders/POLO-221/timeline?${new URLSearchParams({ cutoff: earlier, policy: 'historical' })}`,
+  )
+  await page.getByRole('button', { name: 'Load earlier events' }).click()
+  await expect(page.getByRole('button', { name: 'Open fact first-microsecond' })).toBeVisible()
+  await expect(page.getByRole('slider', { name: 'Knowledge-time cutoff' })).toHaveValue('0')
+  await page.getByRole('button', { name: 'Open fact second-microsecond' }).click()
+  await expect(page.getByRole('slider', { name: 'Knowledge-time cutoff' })).toHaveValue('1')
+  await expect
+    .poll(() =>
+      queries.some(
+        (q) => q.get('policy') === 'historical' && q.get('before_id') === second.fact_id,
+      ),
+    )
+    .toBe(true)
+  await expect
+    .poll(() =>
+      queries.some((q) => q.get('cutoff') === later && q.get('evidence') === second.fact_id),
+    )
+    .toBe(true)
+})

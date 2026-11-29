@@ -105,6 +105,7 @@ class FactRow(Base):
         ),
         Index("ix_facts_workspace_kind_entity", "workspace_id", "kind", "entity_key"),
         Index("ix_facts_workspace_known_at", "workspace_id", "known_at"),
+        Index("ix_facts_workspace_kind_quality", "workspace_id", "kind", text("(payload ->> 'fabric_quality')")),
     )
 
     workspace_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -148,6 +149,7 @@ class DecisionEvaluation(Base):
         UniqueConstraint(
             "workspace_id", "id", "outcome", name="uq_decision_evaluations_id_outcome"
         ),
+        Index("ix_decision_evaluations_latest_order", "workspace_id", "order_id", "created_at", "id"),
         CheckConstraint(f"outcome IN ({_OUTCOME_LITERALS})", name="ck_decision_evaluations_outcome"),
     )
 

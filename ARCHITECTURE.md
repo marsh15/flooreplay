@@ -46,7 +46,8 @@ HTTP lives in `decisions_api.py`, `decisions_imports_api.py` and `decisions_revi
 | No backdating | A check constraint `valid_from <= known_at`; `known_at` comes from the database clock. Authoring `known_at` is refused on every HTTP path and allowed only for seeding and the command line |
 | Same inputs, same decision | The decision digest is a hash of canonical JSON; replay property tests shuffle the facts |
 | A stored replay uses settled evidence | A cutoff must pass the 120-second horizon and obtain a shared workspace knowledge lock. Fact and coverage writes hold an exclusive lock from before stamping through commit |
-| Historical evaluations keep their evidence | Stored evaluations are keyed by replay digest and reconstructed with the coverage declaration the original gate selected. A new replay uses a stock export's coverage only after its fact rows are visible at the cutoff |
+| Historical evaluations keep their evidence | Saved links select the immutable evaluation ID. Reconstruction uses the original policy, engine version, and coverage declaration. A replay uses an export only after all its fact rows are visible at the cutoff |
+| Inventory decisions use the latest complete stock evidence | `decision-v2` uses the latest complete export for the BOM's quality. Older lots omitted from that export drop out of available stock, and QA resolutions apply to the lot observation they name. `decision-v1` remains available for historical replay |
 | Final decisions are bound to the displayed replay | The workbench sends the decision digest. A changed replay is rejected. Reusing a submission key with the same inputs returns the existing record |
 | A stock conflict cannot be auto-accepted | The gate returns CONFLICTING and the recommendation rules turn any non-READY gate into NEEDS_REVIEW |
 | A model never decides | Replay imports no provider and no decision route calls one (a test fails if one does); extraction output is verified by deterministic checks and goes to review if any check fails |
@@ -58,6 +59,7 @@ HTTP lives in `decisions_api.py`, `decisions_imports_api.py` and `decisions_revi
 - `pages/decisions/`: the order list, the order workbench, the knowledge timeline, the replay lab, the review queue and imports.
 - `components/decisions/`: gate banner, freshness badge, constraint card, fact drawer, record form, knowledge scrubber, policy diff, regression table, span highlight and the workspace picker.
 - `lib/decisions.ts` is the only module that calls the decisions API. It speaks the backend's generated contract (`lib/generated-api.ts`) and hands the pages the shapes they render.
+- New replays load order-scoped evidence, including historical revisions of the relevant entities. The timeline pages that history under the selected policy. The order list uses an indexed lookup for each order's latest evaluation and shows metadata from that evaluation's cutoff.
 - Times are stored and sent in UTC and shown in India Standard Time.
 
 ## Tests

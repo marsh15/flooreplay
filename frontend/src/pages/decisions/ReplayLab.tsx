@@ -31,9 +31,13 @@ export function ReplayLab() {
   const [storedRunId, setStoredRunId] = useState('')
   const [acknowledgements, setAcknowledgements] = useState<Record<string, string>>({})
   const [notice, setNotice] = useState('')
+  const adopted = policies.data?.policies.find((policy) => policy.digest === policies.data?.adopted)
+  const candidates = policies.data?.policies.filter(
+    (policy) => policy.engine_version === adopted?.engine_version,
+  )
   const candidate =
     selectedCandidate ||
-    policies.data?.policies.find((policy) => policy.digest !== policies.data?.adopted)?.digest ||
+    candidates?.find((policy) => policy.digest !== adopted?.digest)?.digest ||
     ''
   useEffect(() => {
     candidateRef.current = candidate
@@ -176,7 +180,7 @@ export function ReplayLab() {
                 value={candidate}
                 onChange={(event) => onCandidateChange(event.currentTarget.value)}
               >
-                {policies.data.policies.map((policy) => (
+                {candidates?.map((policy) => (
                   <option
                     key={policy.digest}
                     value={policy.digest}

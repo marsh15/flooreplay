@@ -1814,6 +1814,13 @@ export interface components {
         DecisionView: {
             /** Order Id */
             order_id: string;
+            /** Evaluation Id */
+            evaluation_id?: string | null;
+            /**
+             * Recordable
+             * @default true
+             */
+            recordable: boolean;
             /** Ship Date */
             ship_date?: string | null;
             /**
@@ -1836,6 +1843,8 @@ export interface components {
             facts: components["schemas"]["Fact"][];
             /** Records */
             records: components["schemas"]["RecordedDecision"][];
+            /** Saved Evaluations */
+            saved_evaluations?: components["schemas"]["SavedEvaluation"][];
         };
         /** EvaluateRequest */
         EvaluateRequest: {
@@ -2301,8 +2310,8 @@ export interface components {
         };
         /** LatestOutcome */
         LatestOutcome: {
-            outcome: components["schemas"]["Recommendation"];
-            gate_state: components["schemas"]["GateState"];
+            /** Evaluation Id */
+            evaluation_id: string;
             /**
              * Cutoff
              * Format: date-time
@@ -2310,6 +2319,8 @@ export interface components {
             cutoff: string;
             /** Policy Digest */
             policy_digest: string;
+            outcome: components["schemas"]["Recommendation"];
+            gate_state: components["schemas"]["GateState"];
         };
         /** LoginRequest */
         LoginRequest: {
@@ -2677,6 +2688,8 @@ export interface components {
              * Format: date-time
              */
             cutoff: string;
+            /** Evaluation Id */
+            evaluation_id?: string | null;
             /** Policy Digest */
             policy_digest: string;
             /** Decision Digest */
@@ -2705,6 +2718,8 @@ export interface components {
         RecordedDecision: {
             /** Id */
             id: string;
+            /** Evaluation Id */
+            evaluation_id: string;
             /**
              * Recorded At
              * Format: date-time
@@ -2866,6 +2881,18 @@ export interface components {
              */
             created_at: string;
         };
+        /** SavedEvaluation */
+        SavedEvaluation: {
+            /** Evaluation Id */
+            evaluation_id: string;
+            /**
+             * Cutoff
+             * Format: date-time
+             */
+            cutoff: string;
+            /** Policy Digest */
+            policy_digest: string;
+        };
         /** Snapshot */
         Snapshot: {
             /**
@@ -2937,6 +2964,17 @@ export interface components {
             knowledge_times: string[];
             /** Events */
             events: components["schemas"]["TimelineEvent"][];
+            next_before?: components["schemas"]["TimelineCursor"] | null;
+        };
+        /** TimelineCursor */
+        TimelineCursor: {
+            /**
+             * Known At
+             * Format: date-time
+             */
+            known_at: string;
+            /** Fact Id */
+            fact_id: string;
         };
         /** TimelineEvent */
         TimelineEvent: {
@@ -5108,6 +5146,8 @@ export interface operations {
                 workspace_id: string;
                 cutoff?: string | null;
                 policy?: string | null;
+                evaluation?: string | null;
+                evidence?: string | null;
             };
             header?: never;
             path: {
@@ -5142,6 +5182,9 @@ export interface operations {
             query: {
                 /** @description Workspace the caller belongs to */
                 workspace_id: string;
+                policy?: string | null;
+                before?: string | null;
+                before_id?: string | null;
             };
             header?: never;
             path: {

@@ -34,6 +34,7 @@ from flooreplay.decisions.types import (
 )
 
 ENGINE_VERSION: Final = "decision-v1"
+CURRENT_ENGINE_VERSION: Final = "decision-v2"
 
 
 class Weekday(StrEnum):
@@ -89,7 +90,11 @@ PREDICATES_BY_ENGINE: Final[Mapping[str, Mapping[str, Predicate]]] = {
     ENGINE_VERSION: {
         "qc_claims_against_lot": qc_claims_against_lot,
         "inbound_eta_disagrees": inbound_eta_disagrees,
-    }
+    },
+    CURRENT_ENGINE_VERSION: {
+        "qc_claims_against_lot": qc_claims_against_lot,
+        "inbound_eta_disagrees": inbound_eta_disagrees,
+    },
 }
 
 PREDICATES: Final[dict[str, Predicate]] = dict(PREDICATES_BY_ENGINE[ENGINE_VERSION])
@@ -462,3 +467,5 @@ DEFAULT_POLICY_V1: Final = PolicyDocument.model_validate(
         "enabled_constraints": [c.value for c in ConstraintId],
     }
 )
+
+DEFAULT_POLICY_V2: Final = DEFAULT_POLICY_V1.model_copy(update={"engine_version": CURRENT_ENGINE_VERSION})

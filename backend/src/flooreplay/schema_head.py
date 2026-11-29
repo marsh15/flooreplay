@@ -6,4 +6,4 @@ Every migration in the v2 lane bumps this constant in the same commit.
 
 from __future__ import annotations
 
-SCHEMA_HEAD = "20261126_decision_replay_keys"
+SCHEMA_HEAD = "20261129_order_replay_reads"

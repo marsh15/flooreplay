@@ -2666,6 +2666,42 @@
               ],
               "title": "Policy"
             }
+          },
+          {
+            "name": "evaluation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Evaluation"
+            }
+          },
+          {
+            "name": "evidence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Evidence"
+            }
           }
         ],
         "responses": {
@@ -2718,6 +2754,59 @@
               "title": "Workspace Id"
             },
             "description": "Workspace the caller belongs to"
+          },
+          {
+            "name": "policy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Policy"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Id"
+            }
           }
         ],
         "responses": {
@@ -5030,6 +5119,22 @@
             "type": "string",
             "title": "Order Id"
           },
+          "evaluation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Id"
+          },
+          "recordable": {
+            "type": "boolean",
+            "title": "Recordable",
+            "default": true
+          },
           "ship_date": {
             "anyOf": [
               {
@@ -5088,6 +5193,13 @@
             },
             "type": "array",
             "title": "Records"
+          },
+          "saved_evaluations": {
+            "items": {
+              "$ref": "#/components/schemas/SavedEvaluation"
+            },
+            "type": "array",
+            "title": "Saved Evaluations"
           }
         },
         "type": "object",
@@ -6434,11 +6546,9 @@
       },
       "LatestOutcome": {
         "properties": {
-          "outcome": {
-            "$ref": "#/components/schemas/Recommendation"
-          },
-          "gate_state": {
-            "$ref": "#/components/schemas/GateState"
+          "evaluation_id": {
+            "type": "string",
+            "title": "Evaluation Id"
           },
           "cutoff": {
             "type": "string",
@@ -6448,14 +6558,21 @@
           "policy_digest": {
             "type": "string",
             "title": "Policy Digest"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/Recommendation"
+          },
+          "gate_state": {
+            "$ref": "#/components/schemas/GateState"
           }
         },
         "type": "object",
         "required": [
-          "outcome",
-          "gate_state",
+          "evaluation_id",
           "cutoff",
-          "policy_digest"
+          "policy_digest",
+          "outcome",
+          "gate_state"
         ],
         "title": "LatestOutcome"
       },
@@ -7404,6 +7521,19 @@
             "format": "date-time",
             "title": "Cutoff"
           },
+          "evaluation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Id"
+          },
           "policy_digest": {
             "type": "string",
             "maxLength": 128,
@@ -7489,6 +7619,10 @@
             "type": "string",
             "title": "Id"
           },
+          "evaluation_id": {
+            "type": "string",
+            "title": "Evaluation Id"
+          },
           "recorded_at": {
             "type": "string",
             "format": "date-time",
@@ -7516,6 +7650,7 @@
         "type": "object",
         "required": [
           "id",
+          "evaluation_id",
           "recorded_at",
           "reviewer",
           "engine_outcome",
@@ -7967,6 +8102,30 @@
         ],
         "title": "ReviewItemView"
       },
+      "SavedEvaluation": {
+        "properties": {
+          "evaluation_id": {
+            "type": "string",
+            "title": "Evaluation Id"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Cutoff"
+          },
+          "policy_digest": {
+            "type": "string",
+            "title": "Policy Digest"
+          }
+        },
+        "type": "object",
+        "required": [
+          "evaluation_id",
+          "cutoff",
+          "policy_digest"
+        ],
+        "title": "SavedEvaluation"
+      },
       "Snapshot": {
         "properties": {
           "cutoff": {
@@ -8132,6 +8291,16 @@
             },
             "type": "array",
             "title": "Events"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimelineCursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -8140,6 +8309,25 @@
           "events"
         ],
         "title": "Timeline"
+      },
+      "TimelineCursor": {
+        "properties": {
+          "known_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Known At"
+          },
+          "fact_id": {
+            "type": "string",
+            "title": "Fact Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "known_at",
+          "fact_id"
+        ],
+        "title": "TimelineCursor"
       },
       "TimelineEvent": {
         "properties": {

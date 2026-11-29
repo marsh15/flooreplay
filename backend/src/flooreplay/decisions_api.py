@@ -32,7 +32,13 @@ from .decisions.models import (
     RegressionRun,
     StoredPolicy,
 )
-from .decisions.policy import DEFAULT_POLICY_V1, PolicyDocument, parameter_diff, policy_digest
+from .decisions.policy import (
+    CURRENT_ENGINE_VERSION,
+    DEFAULT_POLICY_V2,
+    PolicyDocument,
+    parameter_diff,
+    policy_digest,
+)
 from .decisions.snapshot import Snapshot
 from .decisions.types import Classification, Recommendation
 from .errors import ServiceError
@@ -51,6 +57,7 @@ class OrderList(BaseModel):
 
 class RecordForOrderRequest(BaseModel):
     cutoff: datetime
+    evaluation_id: str | None = Field(default=None, min_length=1, max_length=128)
     policy_digest: str = Field(min_length=1, max_length=128)
     decision_digest: str | None = Field(default=None, min_length=1, max_length=128)
     final_outcome: Recommendation
@@ -324,15 +331,21 @@ def install_decisions_routes(app: FastAPI, limit_public_execution: Callable[[Req
         workspace_id: WorkspaceQuery,
         cutoff: datetime | None = None,
         policy: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
+        evaluation: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
+        evidence: Annotated[str | None, Query(min_length=1, max_length=256)] = None,
     ) -> views.DecisionView:
         """Replay the order as known at `cutoff` without storing anything."""
         ws = _public_read(request, user, workspace_id)
         cut = None if cutoff is None else _aware(cutoff)
         with session_scope() as session:
-            if order_id not in service.list_order_ids(session, ws):
+            if evaluation is None and policy is not None and cut is not None:
+                evaluation = views.saved_evaluation_id(session, ws, order_id, cut, policy)
+            if evaluation is not None:
+                return views.saved_decision_view(session, ws, order_id, evaluation, evidence_id=evidence)
+            if not service.order_exists(session, ws, order_id):
                 raise ServiceError("ORDER_UNKNOWN", "order not found in this workspace", 404)
             chosen = service.resolve_policy(session, ws, policy)
-            return views.decision_view(session, ws, order_id, cut, chosen)
+            return views.decision_view(session, ws, order_id, cut, chosen, evidence_id=evidence)
 
     @app.get(prefix + "/orders/{order_id}/timeline", response_model=views.Timeline)
     def get_timeline(
@@ -340,12 +353,18 @@ def install_decisions_routes(app: FastAPI, limit_public_execution: Callable[[Req
         request: Request,
         user: Annotated[Account | None, Depends(reader)],
         workspace_id: WorkspaceQuery,
+        policy: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
+        before: datetime | None = None,
+        before_id: Annotated[str | None, Query(min_length=1, max_length=256)] = None,
     ) -> views.Timeline:
         ws = _public_read(request, user, workspace_id)
         with session_scope() as session:
-            if order_id not in service.list_order_ids(session, ws):
+            if not service.order_exists(session, ws, order_id):
                 raise ServiceError("ORDER_UNKNOWN", "order not found in this workspace", 404)
-            return views.timeline(session, ws, order_id)
+            if (before is None) != (before_id is None):
+                raise ServiceError("TIMELINE_CURSOR_INVALID", "Supply both parts of the timeline cursor.", 422)
+            cursor = views.TimelineCursor(known_at=_aware(before), fact_id=before_id) if before is not None and before_id is not None else None
+            return views.timeline(session, ws, order_id, service.resolve_policy(session, ws, policy), cursor)
 
     @app.post(prefix + "/orders/{order_id}/records", response_model=views.RecordedDecision)
     def record_for_order(
@@ -360,10 +379,15 @@ def install_decisions_routes(app: FastAPI, limit_public_execution: Callable[[Req
         cut = _aware(body.cutoff)
         with session_scope() as session:
             _member(session, user, workspace_id)
-            if order_id not in service.list_order_ids(session, workspace_id):
+            if not service.order_exists(session, workspace_id, order_id):
                 raise ServiceError("ORDER_UNKNOWN", "order not found in this workspace", 404)
-            policy = service.resolve_policy(session, workspace_id, body.policy_digest)
-            evaluation = service.evaluate_order(session, workspace_id, order_id, cut, policy)
+            if body.evaluation_id is None:
+                policy = service.resolve_policy(session, workspace_id, body.policy_digest)
+                evaluation = service.evaluate_order(session, workspace_id, order_id, cut, policy)
+            else:
+                evaluation = service.load_evaluation(session, workspace_id, body.evaluation_id)
+                if evaluation.order_id != order_id or evaluation.cutoff != cut or evaluation.policy_digest != body.policy_digest:
+                    raise ServiceError("EVALUATION_NOT_FOUND", "evaluation not found for this replay", 404)
             if body.decision_digest is not None and body.decision_digest != evaluation.decision_digest:
                 raise ServiceError(
                     "REPLAY_CHANGED", "The replay changed. Reload the order before recording.", 409
@@ -371,6 +395,7 @@ def install_decisions_routes(app: FastAPI, limit_public_execution: Callable[[Req
             row = service.record_decision(
                 session, workspace_id, evaluation.id, body.final_outcome, body.reason, actor=user.id,
                 idempotency_key=str(body.idempotency_key) if body.idempotency_key else None,
+                require_current_engine=True,
             )
             return views.recorded_decision(session, row)
 
@@ -403,9 +428,11 @@ def install_decisions_routes(app: FastAPI, limit_public_execution: Callable[[Req
         cut = _aware(body.cutoff)
         with session_scope() as session:
             _member(session, user, workspace_id)
-            if body.order_id not in service.list_order_ids(session, workspace_id):
+            if not service.order_exists(session, workspace_id, body.order_id):
                 raise ServiceError("ORDER_UNKNOWN", "order not found in this workspace", 404)
             policy = service.resolve_policy(session, workspace_id, body.policy_digest)
+            if policy.engine_version != CURRENT_ENGINE_VERSION:
+                raise ServiceError("ENGINE_RETIRED", "Use the current engine to save a new evaluation.", 409)
             row = service.evaluate_order(session, workspace_id, body.order_id, cut, policy)
             return _evaluation_view(row)
 
@@ -439,6 +466,7 @@ def install_decisions_routes(app: FastAPI, limit_public_execution: Callable[[Req
             row = service.record_decision(
                 session, workspace_id, evaluation_id, body.decision, body.reason, actor=user.id,
                 idempotency_key=str(body.idempotency_key) if body.idempotency_key else None,
+                require_current_engine=True,
             )
             return _record_view(row)
 
@@ -460,20 +488,15 @@ def install_decisions_routes(app: FastAPI, limit_public_execution: Callable[[Req
                 )
                 for row in service.list_stored_policies(session, ws)
             ]
-            default = policy_digest(DEFAULT_POLICY_V1)
-            if all(item.policy_digest != default for item in items):
-                # The built-in policy needs no row: offer it so a candidate always has a baseline.
-                items.insert(
-                    0,
-                    StoredPolicyView(
-                        policy_digest=default,
-                        label=DEFAULT_POLICY_V1.label,
-                        engine_version=DEFAULT_POLICY_V1.engine_version,
-                        created_at=datetime(1970, 1, 1, tzinfo=UTC),
-                        policy=DEFAULT_POLICY_V1,
-                    ),
-                )
-            return PolicyList(adopted=service.adopted_policy_digest(session, ws), items=items)
+            active = service.adopted_policy(session, ws)
+            for policy in (DEFAULT_POLICY_V2, active):
+                digest = policy_digest(policy)
+                if all(item.policy_digest != digest for item in items):
+                    items.insert(0, StoredPolicyView(
+                        policy_digest=digest, label=policy.label, engine_version=policy.engine_version,
+                        created_at=datetime(1970, 1, 1, tzinfo=UTC), policy=policy,
+                    ))
+            return PolicyList(adopted=policy_digest(active), items=items)
 
     @app.post(prefix + "/policies", response_model=PolicyStored)
     def store_policy(

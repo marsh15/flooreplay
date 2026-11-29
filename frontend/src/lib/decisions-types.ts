@@ -66,6 +66,7 @@ export interface FactView {
 
 export interface DecisionRecord {
   id: string
+  evaluation_id?: string
   recorded_at: string
   reviewer: string
   engine_outcome: Outcome
@@ -76,6 +77,8 @@ export interface DecisionRecord {
 
 export interface DecisionView {
   order_id: string
+  evaluation_id?: string | null
+  recordable?: boolean
   ship_date: string | null
   cutoff: string
   settled: boolean
@@ -87,6 +90,7 @@ export interface DecisionView {
   recommendation: RecommendationView
   facts: FactView[]
   records: DecisionRecord[]
+  saved_evaluations?: { evaluation_id: string; cutoff: string; policy_digest: string }[]
 }
 
 export interface OrderSummary {
@@ -95,7 +99,13 @@ export interface OrderSummary {
   style_id: string
   ship_date: string
   total_qty: string
-  latest: { outcome: Outcome; gate_state: GateState; cutoff: string; policy_digest?: string } | null
+  latest: {
+    evaluation_id?: string
+    outcome: Outcome
+    gate_state: GateState
+    cutoff: string
+    policy_digest?: string
+  } | null
 }
 
 export interface OrdersResponse {
@@ -114,10 +124,17 @@ export interface TimelineEvent {
 export interface DecisionTimeline {
   knowledge_times: string[]
   events: TimelineEvent[]
+  next_before?: TimelineCursor | null
+}
+
+export interface TimelineCursor {
+  known_at: string
+  fact_id: string
 }
 
 export interface RecordDecisionBody {
   cutoff: string
+  evaluation_id?: string
   policy_digest: string
   decision_digest: string
   final_outcome: Outcome

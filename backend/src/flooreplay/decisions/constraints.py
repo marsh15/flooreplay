@@ -72,7 +72,12 @@ from flooreplay.decisions.facts import (
     parse_payload,
 )
 from flooreplay.decisions.gate import GateResult
-from flooreplay.decisions.policy import PolicyDocument, cut_date, sewing_days
+from flooreplay.decisions.policy import (
+    CURRENT_ENGINE_VERSION,
+    PolicyDocument,
+    cut_date,
+    sewing_days,
+)
 from flooreplay.decisions.snapshot import CurrentStatus, Snapshot, current, events
 from flooreplay.decisions.types import (
     ConstraintId,
@@ -429,12 +434,16 @@ class _Evaluator:
         fact, lot = max(candidates, key=lambda c: c[0].valid_from)
         return _factors_of(fact, lot)
 
-    def _resolution(self, key: str) -> tuple[Fact, ResolutionPayload] | None:
+    def _resolution(self, lot: Fact) -> tuple[Fact, ResolutionPayload] | None:
         found: list[tuple[Fact, ResolutionPayload]] = []
-        for fact in events(self.snapshot, FactKind.RESOLUTION, key):
+        for fact in events(self.snapshot, FactKind.RESOLUTION, lot.entity_key):
             if fact.source is not SourceProfile.REVIEW_QUEUE:
                 continue
             payload = _typed(fact, ResolutionPayload)
+            if self.policy.engine_version == CURRENT_ENGINE_VERSION and lot.id not in (
+                payload.left_fact_id, payload.right_fact_id
+            ):
+                continue
             if payload.reviewer.strip() and "usable_qty" in payload.resolved_payload:
                 found.append((fact, payload))
         if not found:
@@ -592,7 +601,7 @@ class _Evaluator:
         ids.add(fact.id)
         factors = _factors_of(fact, lot) or colour_factors
         supply, note = _convert(lot.qty, unit, factors, round_up=False, fact=fact, ids=ids)
-        resolution = self._resolution(key)
+        resolution = self._resolution(fact)
         cleared: set[str] = set()
         if resolution is not None:
             res_fact, res_payload = resolution
@@ -602,7 +611,7 @@ class _Evaluator:
             usable, usable_note = _convert(
                 usable_qty, unit, factors, round_up=False, fact=res_fact, ids=ids
             )
-            expression = f"resolution {res_fact.id} usable_qty {_term(usable, usable_note)}"
+            terms = [f"resolution {res_fact.id} usable_qty {_term(usable, usable_note)}"]
         else:
             terms = [_term(supply, note)]
             usable = supply
@@ -613,7 +622,9 @@ class _Evaluator:
                     calc.pending.add(qc.id)
                     ids.add(qc.id)
                 continue
-            if resolution is not None:
+            if resolution is not None and (
+                self.policy.engine_version != CURRENT_ENGINE_VERSION or qc.id in cleared
+            ):
                 continue
             if claim.review_state in (ReviewState.CHECKS_PASSED, ReviewState.CONFIRMED):
                 deduction, deduction_note = _convert(
@@ -622,10 +633,8 @@ class _Evaluator:
                 ids.add(qc.id)
                 usable -= deduction
                 terms.append(_term(deduction, deduction_note))
-        if resolution is None:
-            expression = " − ".join(terms)
         calc.steps.append(
-            Step(label=f"usable:{key}", expression=expression, value=_amt(usable, unit.value))
+            Step(label=f"usable:{key}", expression=" − ".join(terms), value=_amt(usable, unit.value))
         )
         return usable
 

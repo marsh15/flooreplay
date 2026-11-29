@@ -31,6 +31,7 @@ function orderReplayLink(order: OrderSummary) {
   if (!order.latest) return path
   const query = new URLSearchParams({ cutoff: order.latest.cutoff })
   if (order.latest.policy_digest) query.set('policy', order.latest.policy_digest)
+  if (order.latest.evaluation_id) query.set('evaluation', order.latest.evaluation_id)
   return `${path}?${query.toString()}`
 }
 

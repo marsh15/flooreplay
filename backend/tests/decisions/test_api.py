@@ -22,7 +22,7 @@ from flooreplay.db import session_scope
 from flooreplay.decisions import service
 from flooreplay.decisions.expectations import Expectation
 from flooreplay.decisions.models import DecisionSourceArtifact
-from flooreplay.decisions.policy import DEFAULT_POLICY_V1, PolicyDocument, policy_digest
+from flooreplay.decisions.policy import DEFAULT_POLICY_V2, PolicyDocument, policy_digest
 from flooreplay.decisions.types import Recommendation
 from flooreplay.workspaces import WorkspaceMember
 
@@ -71,9 +71,9 @@ def seed_world(workspace: str) -> Any:
 
 
 def candidate_policy() -> PolicyDocument:
-    data = DEFAULT_POLICY_V1.model_dump(mode="json")
+    data = DEFAULT_POLICY_V2.model_dump(mode="json")
     data["label"] = "candidate " + uid()
-    data["enabled_constraints"] = [c.value for c in DEFAULT_POLICY_V1.enabled_constraints[1:]]
+    data["enabled_constraints"] = [c.value for c in DEFAULT_POLICY_V2.enabled_constraints[1:]]
     return PolicyDocument.model_validate(data)
 
 
@@ -128,7 +128,7 @@ def test_owner_adopts_and_reviewer_is_refused_by_role() -> None:
     case_id = add_suite(ws)
     run = owner.post(
         f"{ROUTE}/regression-runs?workspace_id={ws}",
-        json={"baseline": DEFAULT_POLICY_V1.model_dump(mode="json"), "candidate": candidate_policy().model_dump(mode="json")},
+        json={"baseline": DEFAULT_POLICY_V2.model_dump(mode="json"), "candidate": candidate_policy().model_dump(mode="json")},
     )
     assert run.status_code == 200, run.text
     body = run.json()
@@ -162,7 +162,7 @@ def test_a_global_owner_who_is_only_a_workspace_member_cannot_adopt() -> None:
     case_id = add_suite(ws)
     run = owner.post(
         f"{ROUTE}/regression-runs?workspace_id={ws}",
-        json={"baseline": DEFAULT_POLICY_V1.model_dump(mode="json"), "candidate": candidate_policy().model_dump(mode="json")},
+        json={"baseline": DEFAULT_POLICY_V2.model_dump(mode="json"), "candidate": candidate_policy().model_dump(mode="json")},
     ).json()
     other_owner, other_id = client_for("owner")
     with session_scope() as session:
@@ -192,7 +192,7 @@ def test_cross_workspace_ids_are_not_found() -> None:
     add_suite(ws)
     run = owner.post(
         f"{ROUTE}/regression-runs?workspace_id={ws}",
-        json={"baseline": DEFAULT_POLICY_V1.model_dump(mode="json"), "candidate": candidate_policy().model_dump(mode="json")},
+        json={"baseline": DEFAULT_POLICY_V2.model_dump(mode="json"), "candidate": candidate_policy().model_dump(mode="json")},
     ).json()
     evaluation = owner.post(f"{ROUTE}/evaluate?workspace_id={ws}", json=evaluate_body()).json()
 
@@ -273,16 +273,16 @@ def test_orders_and_policies_round_trip() -> None:
     assert order.json()["facts"] and order.json()["facts"][0]["entity_key"] == "order:O1"
     assert owner.get(f"{ROUTE}/orders/NOPE?workspace_id={ws}&cutoff=2026-03-02T09:00:00%2B00:00").status_code == 404
 
-    stored = owner.post(f"{ROUTE}/policies?workspace_id={ws}", json=DEFAULT_POLICY_V1.model_dump(mode="json"))
+    stored = owner.post(f"{ROUTE}/policies?workspace_id={ws}", json=DEFAULT_POLICY_V2.model_dump(mode="json"))
     assert stored.status_code == 200, stored.text
-    assert stored.json()["policy_digest"] == policy_digest(DEFAULT_POLICY_V1)
+    assert stored.json()["policy_digest"] == policy_digest(DEFAULT_POLICY_V2)
     listed = owner.get(f"{ROUTE}/policies?workspace_id={ws}").json()["items"]
-    assert [item["policy_digest"] for item in listed] == [policy_digest(DEFAULT_POLICY_V1)]
+    assert [item["policy_digest"] for item in listed] == [policy_digest(DEFAULT_POLICY_V2)]
 
     diff = owner.post(
         f"{ROUTE}/policies/diff?workspace_id={ws}",
         json={
-            "baseline": DEFAULT_POLICY_V1.model_dump(mode="json"),
+            "baseline": DEFAULT_POLICY_V2.model_dump(mode="json"),
             "candidate": candidate_policy().model_dump(mode="json"),
         },
     )

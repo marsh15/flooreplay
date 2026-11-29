@@ -3,12 +3,13 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextvars import ContextVar
-from typing import Any
+from typing import Annotated, Any
 from uuid import uuid4
 
-from fastapi import Request
+from fastapi import Depends, Request
 from sqlalchemy import ForeignKey, String, event, or_, select
 from sqlalchemy.orm import Mapped, Session, mapped_column, with_loader_criteria
+from starlette.concurrency import run_in_threadpool
 
 from .auth import Account, current_user
 from .db import session_scope
@@ -57,15 +58,17 @@ def personal_workspace(session: Session, actor: Account) -> str:
     return identity
 
 
-async def request_scope(request: Request) -> AsyncIterator[None]:
-    actor = current_user(request)
-    identifiers = [DEMO]
-    destination = None
+def _memberships(actor: Account) -> tuple[list[str], str | None]:
     with session_scope() as session:
-        if actor is not None:
-            if actor.role == 'owner':
-                destination = personal_workspace(session, actor)
-            identifiers.extend(session.scalars(select(WorkspaceMember.workspace_id).where(WorkspaceMember.account_id == actor.id)).all())
+        home = personal_workspace(session, actor) if actor.role == 'owner' else None
+        identifiers = session.scalars(select(WorkspaceMember.workspace_id).where(WorkspaceMember.account_id == actor.id)).all()
+        return [DEMO, *identifiers], home
+
+
+async def request_scope(
+    request: Request, actor: Annotated[Account | None, Depends(current_user)],
+) -> AsyncIterator[None]:
+    identifiers, destination = await run_in_threadpool(_memberships, actor) if actor is not None else ([DEMO], None)
     request.state.workspace_ids = identifiers
     request.state.default_workspace_id = destination
     actor_token = request_actor.set(actor.id if actor else None)
