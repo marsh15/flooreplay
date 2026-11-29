@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { formatInstant } from '@/lib/status'
+import { cn } from '@/lib/utils'
 import type { FactView } from '@/lib/decisions-types'
 
 function chainFor(selectedId: string, facts: FactView[]) {
@@ -76,45 +77,46 @@ export function FactDrawer({
         </DialogHeader>
         {fact ? (
           <div className="space-y-5">
-            <dl className="grid min-w-0 gap-x-5 gap-y-3 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="font-semibold">Fact ID</dt>
-                <dd className="break-all font-mono text-xs">{fact.id}</dd>
+            <dl className="grid min-w-0 gap-px overflow-hidden rounded-sm border border-border bg-border text-sm sm:grid-cols-2">
+              <div className="bg-card px-3 py-2.5">
+                <dt className="text-xs font-medium text-muted-foreground">Fact ID</dt>
+                <dd className="mt-0.5 font-mono text-xs break-all">{fact.id}</dd>
               </div>
-              <div>
-                <dt className="font-semibold">Kind</dt>
-                <dd>{fact.kind}</dd>
+              <div className="bg-card px-3 py-2.5">
+                <dt className="text-xs font-medium text-muted-foreground">Kind</dt>
+                <dd className="mt-0.5">{fact.kind}</dd>
               </div>
-              <div>
-                <dt className="font-semibold">Entity</dt>
-                <dd className="break-all font-mono text-xs">{fact.entity_key}</dd>
+              <div className="bg-card px-3 py-2.5">
+                <dt className="text-xs font-medium text-muted-foreground">Entity</dt>
+                <dd className="mt-0.5 font-mono text-xs break-all">{fact.entity_key}</dd>
               </div>
-              <div>
-                <dt className="font-semibold">Source</dt>
-                <dd>{fact.source}</dd>
+              <div className="bg-card px-3 py-2.5">
+                <dt className="text-xs font-medium text-muted-foreground">Source</dt>
+                <dd className="mt-0.5">{fact.source}</dd>
               </div>
-              <div>
-                <dt className="font-semibold">Valid from</dt>
-                <dd>{formatInstant(fact.valid_from)}</dd>
+              <div className="bg-card px-3 py-2.5">
+                <dt className="text-xs font-medium text-muted-foreground">Valid from</dt>
+                <dd className="mt-0.5">{formatInstant(fact.valid_from)}</dd>
               </div>
-              <div>
-                <dt className="font-semibold">Valid to</dt>
-                <dd>{fact.valid_to ? formatInstant(fact.valid_to) : 'Open interval'}</dd>
+              <div className="bg-card px-3 py-2.5">
+                <dt className="text-xs font-medium text-muted-foreground">Valid to</dt>
+                <dd className="mt-0.5">
+                  {fact.valid_to ? formatInstant(fact.valid_to) : 'Open interval'}
+                </dd>
               </div>
-              <div>
-                <dt className="font-semibold">Known at</dt>
-                <dd>{formatInstant(fact.known_at)}</dd>
+              <div className="bg-card px-3 py-2.5">
+                <dt className="text-xs font-medium text-muted-foreground">Known at</dt>
+                <dd className="mt-0.5">{formatInstant(fact.known_at)}</dd>
               </div>
-              <div>
-                <dt className="font-semibold">Source artifact</dt>
-                <dd className="break-all font-mono text-xs">{fact.artifact_id ?? 'Not linked'}</dd>
+              <div className="bg-card px-3 py-2.5">
+                <dt className="text-xs font-medium text-muted-foreground">Source artifact</dt>
+                <dd className="mt-0.5 font-mono text-xs break-all">
+                  {fact.artifact_id ?? 'Not linked'}
+                </dd>
               </div>
             </dl>
             <section aria-labelledby="fact-payload-heading" className="space-y-2">
-              <h3
-                id="fact-payload-heading"
-                className="border-t-2 border-foreground pt-3 font-semibold"
-              >
+              <h3 id="fact-payload-heading" className="text-sm font-semibold">
                 Payload
               </h3>
               <pre className="overflow-x-auto rounded-sm border border-border bg-muted/40 p-3 font-mono text-xs leading-5">
@@ -122,21 +124,30 @@ export function FactDrawer({
               </pre>
             </section>
             <section aria-labelledby="supersession-heading" className="space-y-2">
-              <h3
-                id="supersession-heading"
-                className="border-t-2 border-foreground pt-3 font-semibold"
-              >
+              <h3 id="supersession-heading" className="text-sm font-semibold">
                 Supersession chain
               </h3>
               {chain.length > 0 ? (
-                <ol className="space-y-2">
+                <ol className="relative space-y-3 pl-5 before:absolute before:top-2 before:bottom-2 before:left-[0.3125rem] before:w-px before:bg-border">
                   {chain.map((item) => (
                     <li
                       key={item.id}
-                      className="flex flex-wrap items-center gap-2 border-b border-border pb-2 text-sm"
+                      className={cn(
+                        'relative flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm',
+                        item.id === fact.id && 'font-medium',
+                      )}
                     >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'absolute top-1.5 -left-5 size-2.5 rounded-full border-2',
+                          item.id === fact.id
+                            ? 'border-primary bg-primary'
+                            : 'border-zinc-400 bg-card',
+                        )}
+                      />
                       <span className="font-mono text-xs">{item.id}</span>
-                      <span>{formatInstant(item.known_at)}</span>
+                      <span className="text-muted-foreground">{formatInstant(item.known_at)}</span>
                       {item.id === fact.id && <strong>(selected)</strong>}
                       {item.supersedes_id && (
                         <span>

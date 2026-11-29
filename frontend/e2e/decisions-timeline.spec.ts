@@ -73,7 +73,10 @@ test('timeline pages older evidence and distinguishes events a microsecond apart
   await expect(page.getByRole('button', { name: 'Open fact first-microsecond' })).toBeVisible()
   await expect(page.getByRole('slider', { name: 'Knowledge-time cutoff' })).toHaveValue('0')
   await page.getByRole('button', { name: 'Open fact second-microsecond' }).click()
-  await expect(page.getByRole('slider', { name: 'Knowledge-time cutoff' })).toHaveValue('1')
+  // The fact drawer is modal, so the slider behind it leaves the accessibility tree.
+  await expect(
+    page.getByRole('slider', { name: 'Knowledge-time cutoff', includeHidden: true }),
+  ).toHaveValue('1')
   await expect
     .poll(() =>
       queries.some(

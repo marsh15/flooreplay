@@ -38,7 +38,7 @@ Each meaning color has a text-safe foreground (at least 4.5:1 on its own surface
 ## Layout and shell
 
 - One 72rem content column. Pages read in order: title, explanation, task controls, report content.
-- The top bar is the board: ink background, logo, primary links (Incidents, Workspaces, Operations), then an **Engineering** group (Evaluation lab, Coverage archive) after a divider. All links stay visible inside one `nav[aria-label="Primary"]`; on phones the Engineering group takes its own row.
+- The top bar is the board: ink background, logo, and on the right the account area (Workspaces and Operations for signed-in accounts, then the account name and sign-in control). Below it one `nav[aria-label="Primary"]` row holds the order workflow (Order decisions, Replay lab, Review queue, Imports) and, after a rule, a compact **Earlier versions** group (Shortfall investigations, Evaluation lab, Coverage archive). On phones each group is its own horizontally scrolling row; links never wrap.
 - Pages and sections open with a heavy ink rule (`PageHeader`: 2px under the title; `Section`: 2px above the heading). Panels are white documents with a 1px border and a small (about 4px) radius.
 - The incident page has a sticky section rail (`SectionRail`) that highlights the section in view. It is horizontal and scrolls on narrow screens.
 - `/coverage/*` shows an archive notice and otherwise inherits the same tokens. It is not redesigned.
@@ -48,8 +48,11 @@ Each meaning color has a text-safe foreground (at least 4.5:1 on its own surface
 Shared primitives are in `frontend/src/components/board.tsx` and `components/ui/`.
 
 - `PageHeader`, `Section`: ruled headings with a short explanation.
+- `Ledger` / `LedgerCell`: the summary row that opens a working screen. A 2px ink frame with hairline cell dividers, a small label and one figure or status per cell. The order list counts orders by latest outcome, the order page shows the recommendation, gate, constraint tally and ship date, and the replay lab counts fixed, regressed, unchanged and not comparable cases. Cells reflow to two columns on phones.
 - `BoardStat`: one cell of a ruled ledger row, with label, large figure and unit or status text. The shortfall cell uses the limit tone.
-- `StatusTag`: bordered tag with text, tones `neutral | limit | danger | success | info`.
+- `GateBanner`: a tinted header strip names the gate state and finding count; findings with the same rule, state and detail are listed once with every entity and fact ID they cover, so nothing is hidden and nothing repeats.
+- `ConstraintCard`: constraint name, subject and status in the header; the arithmetic table right-aligns values and highlights the deciding last step; evidence sits under a hairline rule.
+- `StatusTag`: bordered tag with a small leading meaning dot and text, tones `neutral | limit | danger | success | info`. The dot supplements the text; it never replaces it.
 - `Limits`: inline callout for evidence limits and cautions. Caveats are always shown inline, never collapsed.
 - `EvidenceLink` / `EvidenceList`: mono ID chips that open the source drawer (`.evidence-link`).
 - `NativeSelect`, `FieldLabel`, shadcn `Input`, `Button` (variants include `board` for the dark bar), `Alert` (variants `limit`, `info`, `success`, `destructive`).
@@ -59,7 +62,8 @@ Shared primitives are in `frontend/src/components/board.tsx` and `components/ui/
 ## Interaction and states
 
 - Visible 2px focus ring in cobalt, a skip link, and `aria-current` on navigation. Popovers dismiss with Escape and restore focus.
-- Short feedback on controls; frequent inspection actions are immediate. No staged entrances. Reduced motion is honored globally.
+- Short feedback on controls (buttons press to `scale(0.96)`); frequent inspection actions are immediate. The one authored moment is the ledger settling in reading order when a replay resolves (360ms, a 4px rise and 3px blur from an already-visible state, 50ms stagger). Nothing else enters with motion. Reduced motion is honored globally.
+- Raised controls (buttons, selects) use `--shadow-control`, a hairline plus a short soft drop. Panels stay flat and ruled. Every native select carries the same ink chevron.
 - Tables scroll inside their container and are keyboard-scrollable. Incident library records have a narrow-screen card layout.
 - Every data view has loading, empty, error and unavailable states with written explanations.
 - Print: the supervisor report prints from `.supervisor-export` / `.supervisor-report`; the print stylesheet in `index.css` depends on those class names and on `.app-header`.

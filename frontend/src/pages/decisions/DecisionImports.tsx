@@ -319,6 +319,7 @@ export function DecisionImports() {
             CSV file
             <Input
               type="file"
+              className="cursor-pointer py-1.5 file:mr-3 file:cursor-pointer file:rounded-sm file:bg-secondary file:px-3 file:font-semibold file:text-foreground hover:file:bg-muted"
               accept=".csv,text/csv"
               disabled={publishing}
               onChange={(event) => onFileChange(event.currentTarget.files?.[0] ?? null)}
@@ -376,43 +377,45 @@ export function DecisionImports() {
           <p className="mt-1 text-sm text-muted-foreground">
             Choose a source column for each required field. Columns are never guessed.
           </p>
-          {[...config.required, ...config.optional].map((field) => (
-            <label key={field.key} className="mt-3 block max-w-xl space-y-1 text-sm font-medium">
-              {field.label} column{' '}
-              {config.required.some((required) => required.key === field.key)
-                ? '(required)'
-                : '(optional)'}
-              <select
-                aria-label={`${field.label} column`}
-                disabled={publishing}
-                className="h-10 w-full rounded-sm border border-input bg-card px-3 focus-visible:outline-2"
-                value={mapping[field.key] ?? ''}
-                onChange={(event) => {
-                  const value = event.currentTarget.value
-                  invalidatePreview()
-                  setMapping((current) => {
-                    const next = { ...current }
-                    if (value) next[field.key] = value
-                    else delete next[field.key]
-                    return next
-                  })
-                }}
-              >
-                <option value="">Not mapped</option>
-                {headers.map((header) => (
-                  <option
-                    key={header}
-                    value={header}
-                    disabled={Object.entries(mapping).some(
-                      ([key, value]) => key !== field.key && value === header,
-                    )}
-                  >
-                    {header}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
+          <div className="mt-1 grid gap-x-4 md:grid-cols-2">
+            {[...config.required, ...config.optional].map((field) => (
+              <label key={field.key} className="mt-3 block space-y-1 text-sm font-medium">
+                {field.label} column{' '}
+                {config.required.some((required) => required.key === field.key)
+                  ? '(required)'
+                  : '(optional)'}
+                <select
+                  aria-label={`${field.label} column`}
+                  disabled={publishing}
+                  className="h-10 w-full rounded-sm border border-input bg-card px-3 focus-visible:outline-2"
+                  value={mapping[field.key] ?? ''}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value
+                    invalidatePreview()
+                    setMapping((current) => {
+                      const next = { ...current }
+                      if (value) next[field.key] = value
+                      else delete next[field.key]
+                      return next
+                    })
+                  }}
+                >
+                  <option value="">Not mapped</option>
+                  {headers.map((header) => (
+                    <option
+                      key={header}
+                      value={header}
+                      disabled={Object.entries(mapping).some(
+                        ([key, value]) => key !== field.key && value === header,
+                      )}
+                    >
+                      {header}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
         </div>
         <div className="mt-5 flex flex-wrap gap-2">
           <Button

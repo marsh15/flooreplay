@@ -7,7 +7,7 @@ import { FactDrawer } from '@/components/decisions/FactDrawer'
 import { FreshnessBadge } from '@/components/decisions/FreshnessBadge'
 import { GateBanner } from '@/components/decisions/GateBanner'
 import { RecordDecisionForm } from '@/components/decisions/RecordDecisionForm'
-import { PageHeader, Section, StatusTag } from '@/components/board'
+import { Ledger, LedgerCell, PageHeader, Section, StatusTag } from '@/components/board'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { DEMO_WORKSPACE, useDecisionWorkspace } from '@/lib/decision-workspace'
@@ -22,6 +22,27 @@ function isUtcIso(value: string | null): value is string {
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) &&
     Number.isFinite(Date.parse(value)),
   )
+}
+
+const OUTCOME_LABEL: Record<Outcome, string> = {
+  ACCEPT: 'Accept',
+  ACCEPT_WITH_CONDITIONS: 'Accept with conditions',
+  DECLINE: 'Decline',
+  NEEDS_REVIEW: 'Needs review',
+}
+
+const GATE_LABEL = {
+  READY: 'Evidence ready',
+  STALE: 'Evidence stale',
+  INCOMPLETE: 'Evidence incomplete',
+  CONFLICTING: 'Conflicting evidence',
+} as const
+
+function outcomeTone(outcome: Outcome) {
+  if (outcome === 'ACCEPT') return 'success' as const
+  if (outcome === 'DECLINE') return 'danger' as const
+  if (outcome === 'ACCEPT_WITH_CONDITIONS') return 'info' as const
+  return 'limit' as const
 }
 
 function conditionText(condition: Condition) {
@@ -152,6 +173,9 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
   adoptedParams.delete('policy')
   adoptedParams.delete('evaluation')
   if (evaluation) adoptedParams.set('cutoff', view.cutoff)
+  const passed = view.constraints.filter((item) => item.status === 'PASS').length
+  const failed = view.constraints.filter((item) => item.status === 'FAIL').length
+  const unevaluated = view.constraints.length - passed - failed
   const otherSaved =
     view.saved_evaluations?.filter((item) => item.evaluation_id !== view.evaluation_id) ?? []
   return (
@@ -194,16 +218,70 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
           The cutoff in this link is not a valid UTC time. Showing the latest available replay.
         </Alert>
       )}
-      <div className="flex flex-wrap gap-x-6 gap-y-2 border-y-2 border-foreground py-3 text-sm">
-        <span>
-          <strong>Ship date:</strong> {view.ship_date ?? 'Not recorded'}
-        </span>
-        <span>
-          <strong>Policy:</strong> {view.policy.label}
-        </span>
-        <span className="font-mono text-xs">
-          <strong>Decision digest:</strong> {view.decision_digest}
-        </span>
+      <div className="space-y-2">
+        <Ledger className="grid-cols-2 lg:grid-cols-4">
+          <LedgerCell
+            label="Engine recommendation"
+            note={
+              view.recommendation.candidate_outcome
+                ? `Pending approval: ${OUTCOME_LABEL[view.recommendation.candidate_outcome]}`
+                : 'Advice only; a person records the final call'
+            }
+          >
+            <StatusTag tone={outcomeTone(view.recommendation.outcome)} className="text-sm">
+              {OUTCOME_LABEL[view.recommendation.outcome]}
+            </StatusTag>
+          </LedgerCell>
+          <LedgerCell
+            label="Evidence gate"
+            note={`${view.gate.findings.length} ${view.gate.findings.length === 1 ? 'finding' : 'findings'}`}
+          >
+            <StatusTag
+              tone={
+                view.gate.state === 'READY'
+                  ? 'success'
+                  : view.gate.state === 'CONFLICTING'
+                    ? 'danger'
+                    : 'limit'
+              }
+              className="text-sm"
+            >
+              {GATE_LABEL[view.gate.state]}
+            </StatusTag>
+          </LedgerCell>
+          <LedgerCell
+            label="Constraint checks"
+            note={
+              failed
+                ? `${failed} failed${unevaluated ? ` · ${unevaluated} not evaluated` : ''}`
+                : unevaluated
+                  ? `${unevaluated} not evaluated`
+                  : 'All evaluated checks pass'
+            }
+          >
+            <span className="text-2xl leading-none font-bold tabular-nums font-stretch-semi-condensed">
+              {passed}
+              <span className="text-base font-semibold text-muted-foreground">
+                {' '}
+                / {view.constraints.length} pass
+              </span>
+            </span>
+          </LedgerCell>
+          <LedgerCell label="Ship date">
+            <span className="text-2xl leading-none font-bold tabular-nums font-stretch-semi-condensed">
+              {view.ship_date ?? 'Not recorded'}
+            </span>
+          </LedgerCell>
+        </Ledger>
+        <p className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+          <span>
+            <strong className="font-semibold text-foreground">Policy:</strong> {view.policy.label}
+          </span>
+          <span className="min-w-0 font-mono break-all">
+            <strong className="font-sans font-semibold text-foreground">Decision digest:</strong>{' '}
+            {view.decision_digest}
+          </span>
+        </p>
       </div>
       <Section
         title="Evidence gate"
@@ -218,7 +296,8 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
             </Link>
           </Alert>
         )}
-        <div className="flex flex-wrap gap-x-6 gap-y-2 border-l-2 border-border pl-3 text-sm">
+        <div className="grid gap-x-6 gap-y-2 rounded-sm border border-border bg-card px-4 py-3 text-sm">
+          <p className="text-xs font-medium text-muted-foreground">Latest fact from each source</p>
           {latestFactBySource.map((fact) => (
             <FreshnessBadge
               key={fact.id}
@@ -237,15 +316,7 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
       >
         <div className="space-y-4 rounded-sm border border-border bg-card p-4">
           <div className="flex flex-wrap items-center gap-3">
-            <StatusTag
-              tone={
-                view.recommendation.outcome === 'ACCEPT'
-                  ? 'success'
-                  : view.recommendation.outcome === 'DECLINE'
-                    ? 'danger'
-                    : 'limit'
-              }
-            >
+            <StatusTag tone={outcomeTone(view.recommendation.outcome)}>
               {view.recommendation.outcome.replaceAll('_', ' ')}
             </StatusTag>
             <span>Engine recommendation</span>

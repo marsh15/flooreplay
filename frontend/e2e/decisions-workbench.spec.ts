@@ -99,7 +99,8 @@ test('the workbench displays the replayed ship date when evidence includes an ol
     }),
   )
   await page.goto('/orders/POLO-221')
-  await expect(page.getByText('Ship date: 2026-11-12', { exact: true })).toBeVisible()
+  const shipDate = page.locator('dl > div').filter({ hasText: 'Ship date' })
+  await expect(shipDate.getByText('2026-11-12', { exact: true })).toBeVisible()
 })
 
 test('recording retries the same override and pins the replay that was shown', async ({ page }) => {

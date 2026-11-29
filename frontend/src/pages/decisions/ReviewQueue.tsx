@@ -248,7 +248,9 @@ export function ReviewQueue() {
       >
         {items.isPending ? <p role="status">Loading review items…</p> : null}
         {items.isError ? (
-          <Limits tone="danger">
+          <Limits
+            tone={items.error instanceof ApiError && items.error.status === 401 ? 'info' : 'danger'}
+          >
             {items.error instanceof ApiError && items.error.status === 401
               ? 'Sign in to see the review queue. It is only available in your own workspaces.'
               : 'Review items are unavailable. Try again later.'}

@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
-import { PageHeader, Section, StatusTag } from '@/components/board'
+import { Limits, PageHeader, Section, StatusTag } from '@/components/board'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { PolicyDiff } from '@/components/decisions/PolicyDiff'
@@ -161,7 +161,11 @@ export function ReplayLab() {
       </PageHeader>
       <WorkspacePicker />
       {policies.isPending ? <p role="status">Loading policy list…</p> : null}
-      {policies.isError ? <p role="alert">Policies are unavailable. Try again later.</p> : null}
+      {policies.isError ? (
+        <Limits tone="danger" role="alert">
+          Policies are unavailable. Try again later.
+        </Limits>
+      ) : null}
       {policies.data ? (
         <>
           <Section
@@ -176,7 +180,7 @@ export function ReplayLab() {
               <select
                 aria-label="Candidate policy"
                 id="candidate-policy"
-                className="h-10 w-full rounded-sm border border-input bg-card px-3 focus-visible:outline-2"
+                className="h-10 w-full truncate rounded-sm border border-input bg-card px-3 shadow-[var(--shadow-control)] focus-visible:outline-2"
                 value={candidate}
                 onChange={(event) => onCandidateChange(event.currentTarget.value)}
               >
@@ -191,7 +195,7 @@ export function ReplayLab() {
                 ))}
               </select>
             </label>
-            <p className="text-sm text-muted-foreground">
+            <p className="text-xs break-all text-muted-foreground">
               Adopted: <span className="font-mono">{policies.data.adopted}</span>
               {selectedPolicy ? <> · Engine {selectedPolicy.engine_version}</> : null}
             </p>
@@ -209,38 +213,38 @@ export function ReplayLab() {
             title="Regression run"
             detail="Every case is compared against its stored expected outcome."
           >
-            <Button
-              onClick={() => {
-                if (candidate) {
-                  setRun(null)
-                  setStoredRunId('')
-                  setNotice('')
-                  runMutation.mutate(candidate)
-                }
-              }}
-              disabled={!candidate || candidate === policies.data.adopted || runMutation.isPending}
-            >
-              {runMutation.isPending ? 'Running regression…' : 'Run regression'}
-            </Button>
-            {runMutation.isError ? (
-              <p role="alert" className="mt-3">
-                The regression run failed.
-              </p>
-            ) : null}
-            {storedRunId ? (
+            <div className="flex flex-wrap items-center gap-2">
               <Button
-                variant="outline"
-                onClick={() => refreshMutation.mutate(storedRunId)}
-                disabled={refreshMutation.isPending}
+                onClick={() => {
+                  if (candidate) {
+                    setRun(null)
+                    setStoredRunId('')
+                    setNotice('')
+                    runMutation.mutate(candidate)
+                  }
+                }}
+                disabled={
+                  !candidate || candidate === policies.data.adopted || runMutation.isPending
+                }
               >
-                {refreshMutation.isPending ? 'Refreshing stored run…' : 'Refresh stored run'}
+                {runMutation.isPending ? 'Running regression…' : 'Run regression'}
               </Button>
+              {storedRunId ? (
+                <Button
+                  variant="outline"
+                  onClick={() => refreshMutation.mutate(storedRunId)}
+                  disabled={refreshMutation.isPending}
+                >
+                  {refreshMutation.isPending ? 'Refreshing stored run…' : 'Refresh stored run'}
+                </Button>
+              ) : null}
+            </div>
+            {runMutation.isError ? (
+              <Limits tone="danger" role="alert">
+                The regression run failed.
+              </Limits>
             ) : null}
-            {run ? (
-              <div className="mt-5">
-                <RegressionTable run={run} />
-              </div>
-            ) : null}
+            {run ? <RegressionTable run={run} /> : null}
           </Section>
           {run ? (
             <Section

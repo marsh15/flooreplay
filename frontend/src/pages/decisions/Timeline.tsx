@@ -54,6 +54,15 @@ export function Timeline() {
   const pages = useMemo(() => timeline.data?.pages.slice().reverse() ?? [], [timeline.data])
   const times = useMemo(() => [...new Set(pages.flatMap((page) => page.knowledge_times))], [pages])
   const events = useMemo(() => pages.flatMap((page) => page.events), [pages])
+  const groups = useMemo(() => {
+    const result: { knownAt: string; events: typeof events }[] = []
+    for (const event of events) {
+      const last = result.at(-1)
+      if (last && last.knownAt === event.known_at) last.events.push(event)
+      else result.push({ knownAt: event.known_at, events: [event] })
+    }
+    return result
+  }, [events])
   const index = useMemo(
     () => (validCutoff ? closestIndex(times, validCutoff) : Math.max(0, times.length - 1)),
     [times, validCutoff],
@@ -171,13 +180,24 @@ export function Timeline() {
               >
                 Gate: {decision.data.gate.state}
               </StatusTag>
-              <StatusTag tone="info">
+              <StatusTag
+                tone={
+                  decision.data.recommendation.outcome === 'ACCEPT'
+                    ? 'success'
+                    : decision.data.recommendation.outcome === 'DECLINE'
+                      ? 'danger'
+                      : decision.data.recommendation.outcome === 'ACCEPT_WITH_CONDITIONS'
+                        ? 'info'
+                        : 'limit'
+                }
+              >
                 {decision.data.recommendation.outcome.replaceAll('_', ' ')}
               </StatusTag>
               <span className="text-sm">Cutoff {formatInstant(decision.data.cutoff)}</span>
             </div>
-            <p className="font-mono text-xs break-all">
-              Decision digest: {decision.data.decision_digest}
+            <p className="text-xs break-all text-muted-foreground">
+              <strong className="font-semibold text-foreground">Decision digest:</strong>{' '}
+              <span className="font-mono">{decision.data.decision_digest}</span>
             </p>
           </div>
         )}
@@ -200,38 +220,48 @@ export function Timeline() {
           <Alert variant="limit">Earlier events could not be loaded.</Alert>
         )}
         {events.length ? (
-          <ol className="space-y-0 border-l-2 border-foreground pl-4">
-            {events.map((event) => (
-              <li
-                key={event.fact_id}
-                className="relative border-b border-border py-4 last:border-b-0"
-              >
-                <span
-                  aria-hidden="true"
-                  className="absolute -left-[1.38rem] top-5 size-2.5 rounded-full border border-foreground bg-background"
-                />
-                <div className="flex flex-wrap items-center gap-2">
-                  <time className="font-mono text-xs" dateTime={event.known_at}>
-                    {formatInstant(event.known_at)}
+          <ol className="overflow-hidden rounded-sm border border-border bg-card">
+            {groups.map((group) => (
+              <li key={group.knownAt} className="border-t border-border first:border-t-0">
+                <div className="flex items-center gap-2 border-b border-border bg-muted/50 px-4 py-1.5">
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-foreground" />
+                  <time className="font-mono text-xs font-semibold" dateTime={group.knownAt}>
+                    {formatInstant(group.knownAt)}
                   </time>
-                  <StatusTag>{event.kind}</StatusTag>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    · {group.events.length} {group.events.length === 1 ? 'fact' : 'facts'} learned
+                  </span>
                 </div>
-                <p className="mt-1">{event.summary}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Entity: <span className="font-mono">{event.entity_key}</span> · Source:{' '}
-                  {event.source}
-                </p>
-                <Button
-                  variant="link"
-                  className="h-auto px-0 py-1"
-                  onClick={() => {
-                    if (replayCutoff && utcKey(event.known_at) > utcKey(replayCutoff))
-                      changeCutoff(times.indexOf(event.known_at))
-                    setFactId(event.fact_id)
-                  }}
-                >
-                  Open fact {event.fact_id}
-                </Button>
+                <ul className="divide-y divide-border">
+                  {group.events.map((event) => (
+                    <li
+                      key={event.fact_id}
+                      className="grid gap-x-4 gap-y-1 px-4 py-2 md:grid-cols-[9rem_minmax(0,1fr)_auto] md:items-baseline"
+                    >
+                      <span>
+                        <StatusTag>{event.kind}</StatusTag>
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm">{event.summary}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Entity: <span className="font-mono">{event.entity_key}</span> · Source:{' '}
+                          {event.source}
+                        </p>
+                      </div>
+                      <Button
+                        variant="link"
+                        className="h-auto justify-start px-0 py-0.5 text-xs"
+                        onClick={() => {
+                          if (replayCutoff && utcKey(event.known_at) > utcKey(replayCutoff))
+                            changeCutoff(times.indexOf(event.known_at))
+                          setFactId(event.fact_id)
+                        }}
+                      >
+                        Open fact {event.fact_id}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
               </li>
             ))}
           </ol>

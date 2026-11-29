@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { ChevronRight } from 'lucide-react'
 import { useAuth } from '@/components/Auth'
 import { incidentApi } from '@/lib/incidents'
 import { Button } from '@/components/ui/button'
@@ -13,9 +14,19 @@ export function UsagePanel() {
   })
   if (user?.role !== 'owner') return null
   return (
-    <details className="mb-6 rounded-sm border bg-card text-sm print:hidden">
-      <summary className="cursor-pointer rounded-sm px-4 py-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+    <details className="group mb-6 rounded-sm border bg-card text-sm print:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm px-4 py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-open:rotate-90"
+          strokeWidth={2}
+        />
         Owner API allowance
+        {usage.data && (
+          <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">
+            ₹{usage.data.available_inr.toFixed(2)} available
+          </span>
+        )}
       </summary>
       {usage.data ? (
         <div className="space-y-4 border-t px-4 py-4">
@@ -44,8 +55,8 @@ export function UsagePanel() {
           </dl>
           <p className="leading-relaxed text-muted-foreground">
             Allowance totals are shared across users; the operation list contains only your
-            operations. Uncertain calls keep their allowance reserved. The ledger uses the configured
-            accounting conversion.
+            operations. Uncertain calls keep their allowance reserved. The ledger uses the
+            configured accounting conversion.
           </p>
           {usage.data.entries.length ? (
             <ul className="divide-y border-t">
