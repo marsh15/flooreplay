@@ -260,9 +260,9 @@ def test_cli_refuses_invalid_input_and_writes_nothing(tmp_path: Path, capsys: py
 
 
 def test_cli_refuses_blank_template(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    template = Path(__file__).parents[2] / "docs" / "pilot" / "comparative-pilot-template.csv"
+    template = Path(__file__).parents[2] / "docs" / "v1" / "pilot" / "comparative-pilot-template.csv"
     output = tmp_path / "summary.json"
-    assert template.is_file(), "the blank template must ship under docs/pilot/"
+    assert template.is_file(), "the blank template must ship under docs/v1/pilot/"
 
     assert main([str(template), "--output", str(output)]) == 1
     assert not output.exists()
@@ -270,7 +270,7 @@ def test_cli_refuses_blank_template(tmp_path: Path, capsys: pytest.CaptureFixtur
 
 
 def test_template_header_matches_module_columns() -> None:
-    template = Path(__file__).parents[2] / "docs" / "pilot" / "comparative-pilot-template.csv"
+    template = Path(__file__).parents[2] / "docs" / "v1" / "pilot" / "comparative-pilot-template.csv"
     header = template.read_text(encoding="utf-8").splitlines()
 
     assert header == [",".join(COLUMNS)]

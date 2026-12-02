@@ -10,8 +10,8 @@ The existing dirty `codex/v2-outer-layer` checkout was preserved. Its unfinished
 - **Reusable CSV mappings:** owners can explicitly download and load column-name mappings. Loading validates the profile, fields, headers and one-column-per-field rule, clears constants and requires a fresh preview. Source rows, constants, aliases and destination values are excluded from the download. A stale asynchronous load cannot replace newer form state.
 - **Historical correctness:** database regressions preserve the report, evidence links, correction history and precedent-corpus identity across corrections, follow-up responses, completion, resolution and reopening. A duplicate pending review with a new request identity is rejected; an exact retry retains its receipt.
 - **Stable review history:** claim reviews, shared publications, run assessments, incident analyses and workflow timestamps serialize in UTC. A PostgreSQL session in `Asia/Kolkata` exposed changing response strings between the original write and a reload; regressions now cover this, including queue and review-packet consistency. Original source payload timestamps remain intact.
-- **Practical measurement:** the offline [pilot tool](pilot/README.md) validates baseline/FloorReplay pairs, separates synthetic and practitioner cohorts, preserves failures in success-rate counts, reports missing metric denominators, and computes descriptive paired times only when both attempts succeed. Same-incident comparisons are supported and explicitly flagged for possible learning effects. Method order is reported. The blank template contains no results.
-- **Operator documentation:** the [operator guide](operator-guide.md) explains import, investigation, assignment, findings, revision comparison, export and recovery in one place.
+- **Practical measurement:** the offline [pilot tool](../pilot/README.md) validates baseline/FloorReplay pairs, separates synthetic and practitioner cohorts, preserves failures in success-rate counts, reports missing metric denominators, and computes descriptive paired times only when both attempts succeed. Same-incident comparisons are supported and explicitly flagged for possible learning effects. Method order is reported. The blank template contains no results.
+- **Operator documentation:** the [operator guide](../operator-guide.md) explains import, investigation, assignment, findings, revision comparison, export and recovery in one place.
 - **Dependency patches:** the locked certificate bundle, Vite and Zod were updated after actual audit failures. The certificate-bundle [maintainer advisory](https://github.com/certifi/python-certifi/security/advisories/GHSA-6q48-6c7w-9gw2), [Vite advisory](https://github.com/advisories/GHSA-587h-7wmj-h5pm), and [Zod advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) document the patched releases.
 
 ## Verification
@@ -41,8 +41,8 @@ Claude Haiku 5.5 at high effort implemented the delegated slices and reviewed th
 
 ## Remaining completion evidence
 
-1. Interview three to five relevant practitioners using the [existing protocol](practitioner-interview.md). Record their real workflow and contrary feedback before assuming the application fits it.
-2. Observe consenting practitioners completing an investigation. Use the [comparison protocol](comparative-pilot.md), retain raw observations and failures, and publish measured findings only after they exist.
+1. Interview three to five relevant practitioners using the [existing protocol](../../practitioner-interview.md). Record their real workflow and contrary feedback before assuming the application fits it.
+2. Observe consenting practitioners completing an investigation. Use the [comparison protocol](../comparative-pilot.md), retain raw observations and failures, and publish measured findings only after they exist.
 3. Run authenticated acceptance against the actual hosted release and verify deployment, recovery and ownership for that environment. Local database and browser success is not hosted acceptance.
 4. Keep independent human review of AI claims separate from deterministic correctness. This pass made no paid FloorReplay provider requests and produced no new model-accuracy claim.
 

@@ -74,4 +74,4 @@ Saved deterministic bundles, live analyses, historical model outputs and unavail
 
 ## Checks
 
-`pnpm visual` (in `frontend/`) renders every route at 1440 and 390 pixels against the saved demo data and writes screenshots plus an axe summary. Before and after captures from the redesign are in `docs/ui-baseline/`. The expected axe result is no violations.
+`pnpm visual` (in `frontend/`) renders every route at 1440 and 390 pixels against the saved demo data and writes screenshots plus an axe summary. Before and after captures from the redesign are in `docs/v1/ui-baseline/`. The expected axe result is no violations.

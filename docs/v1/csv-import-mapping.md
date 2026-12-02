@@ -4,7 +4,7 @@ CSV imports support downloadable synthetic examples and explicit column mapping.
 
 ## Choose and inspect the file
 
-Sign in as an owner and open incident imports. Download a baseline, output, correction, operation or note example from `/import-examples/`. The [example instructions](../frontend/public/import-examples/README.md) describe a complete synthetic sequence with matching scope and increasing evidence cutoffs.
+Sign in as an owner and open incident imports. Download a baseline, output, correction, operation or note example from `/import-examples/`. The [example instructions](../../frontend/public/import-examples/README.md) describe a complete synthetic sequence with matching scope and increasing evidence cutoffs.
 
 Choose the production, operations or notes profile and declare the source system and timezone. CSV headers must be unique. Match each canonical field to its source column. Check the first rows, date interpretation, units and scope before previewing. Mapping is explicit; similar column names do not establish that fields have the same meaning.
 

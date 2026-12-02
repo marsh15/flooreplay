@@ -38,4 +38,4 @@ Usage totals describe the shared allowance. The operation list shows your own op
 
 ## Check whether it helps your team
 
-Use the [interview protocol](practitioner-interview.md) to learn the team's existing process before showing the app. Then use the [comparative pilot](comparative-pilot.md) and [blank measurement template](pilot/README.md) to record task times, errors, missing references, assistance and failures. No practitioner results or operational benefit are established by the software tests.
+Use the [interview protocol](../practitioner-interview.md) to learn the team's existing process before showing the app. Then use the [comparative pilot](comparative-pilot.md) and [blank measurement template](pilot/README.md) to record task times, errors, missing references, assistance and failures. No practitioner results or operational benefit are established by the software tests.
