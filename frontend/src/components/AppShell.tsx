@@ -6,6 +6,7 @@ import { UsagePanel } from '@/components/Usage'
 import { SignInControl, useAuth } from '@/components/Auth'
 import { Limits } from '@/components/board'
 import { cn } from '@/lib/utils'
+import { ServerWake } from '@/components/ServerWake'
 
 const NAV = [
   { to: '/', label: 'Order decisions', icon: Library },
@@ -160,6 +161,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
         </div>
       </header>
+      <ServerWake />
       <main
         id="main-content"
         tabIndex={-1}

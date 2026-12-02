@@ -1,4 +1,4 @@
-"""Offline measurement for the comparative pilot in docs/comparative-pilot.md.
+"""Offline measurement for the comparative pilot in docs/v1/comparative-pilot.md.
 
 The input is one CSV with one row per method attempt. A baseline row and a
 FloorReplay row that share a pair_id form one pair, measured on comparable

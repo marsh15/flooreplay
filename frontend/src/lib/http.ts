@@ -9,6 +9,8 @@ import { session } from '@/lib/session'
 // Dev uses the Vite proxy; a deployed static build points at the backend
 // origin via VITE_API_BASE (e.g. https://flooreplay-api.onrender.com/api/v1).
 export const API_BASE: string = (import.meta.env.VITE_API_BASE || '/api/v1').replace(/\/$/, '')
+// The hosted API runs on a host that sleeps when idle, so its first request can take a minute.
+export const HOSTED_API = Boolean(import.meta.env.VITE_API_BASE)
 interface RequestOptions {
   anonymous?: boolean
   allowSessionChange?: boolean

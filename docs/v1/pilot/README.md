@@ -9,7 +9,7 @@ No operational benefit has been measured.
 
   ```sh
   cd backend
-  uv run --python 3.12 python -m flooreplay.pilot_measurement ../docs/pilot/my-pilot.csv --output ../docs/pilot/my-pilot-summary.json
+  uv run --python 3.12 python -m flooreplay.pilot_measurement ../docs/v1/pilot/my-pilot.csv --output ../docs/v1/pilot/my-pilot-summary.json
   ```
 
   Invalid or blank input exits with status 1, lists every problem with its line number,

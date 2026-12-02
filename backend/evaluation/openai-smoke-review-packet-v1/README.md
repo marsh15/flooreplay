@@ -8,4 +8,4 @@ preliminary-ai-review.json is an independent AI subagent's preliminary assessmen
 
 Five cases, four structured claims and 28 text units received AI assessment. Zero cases and zero claims received qualified human review. Human support accuracy remains null. There is no second reviewer's judgment; disagreement remains null. Preserve the original AI labels beside future human assessments. Do not use the AI labels as an answer key.
 
-These old smoke outputs are separate from ai-trust-fresh-v1. They are not results on the fresh challenge cases, and their labels must not transfer to new responses. No provider request was made to prepare this packet. Follow docs/ai-claim-review-protocol.md for independent review, qualifications, denominators and disagreement handling.
+These old smoke outputs are separate from ai-trust-fresh-v1. They are not results on the fresh challenge cases, and their labels must not transfer to new responses. No provider request was made to prepare this packet. Follow docs/v1/ai-claim-review-protocol.md for independent review, qualifications, denominators and disagreement handling.
