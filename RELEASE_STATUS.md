@@ -1,5 +1,15 @@
 # Release status: FloorReplay 2.0 (order decisions)
 
+## 2026-12-02 portfolio release
+
+[PR #9](https://github.com/marsh15/flooreplay/pull/9) finished the release, merged as `7fb98df`. CI on `07efb44` had failed only because the rollback-drill tests resolve an earlier commit that a shallow checkout lacks. CI now fetches full history, and the PR's release workflow passed in full. On `main` the same commit failed twice in the live timeline spec (`decisions-live.spec.ts:44`: after `ArrowRight` the cutoff stayed at 09:00) and passed on the third attempt. The spec passes locally, including under two workers, so it is recorded as an intermittent CI-only flake. [PR verification run](https://github.com/marsh15/flooreplay/actions/runs/46801473965) · [main run](https://github.com/marsh15/flooreplay/actions/runs/46802349642)
+
+- **Cold start.** The free Render API took over 60 seconds to wake, longer than the frontend's read timeout and single retry. The hosted build now tells the visitor the demo server is starting and retries reads while it wakes. A scheduled workflow pings the API every 10 minutes.
+- **Dependencies.** react-router 7.18.7 and cross-spawn 7.1.2 clear the high and critical `pnpm audit` advisories.
+- **Documentation.** Adds a v2 [technical case study](docs/technical-case-study.md) and a walkthrough recorded from the public demo, moves the earlier versions' guides under `docs/v1/`, and adds an MIT license.
+
+Render and Vercel deployed `7fb98df`. All 25 public hosted acceptance checks passed against it, and the production frontend serves the cold-start notice. [Public acceptance receipt](docs/evidence/hosted-public-2026-12-02.json)
+
 ## 2026-11-28 hosted public verification
 
 GitHub's release workflow passed on `main` at `6522964`. Render and Vercel deployed that commit, and API readiness reported schema revision `20261126_decision_replay_keys`. [GitHub Actions run](https://github.com/marsh15/flooreplay/actions/runs/46098075275) · [Render deployment](https://dashboard.render.com/web/srv-daugqs8jo6nc738cb2eg/deploys/dep-dc53nk0473hc73aauq20)

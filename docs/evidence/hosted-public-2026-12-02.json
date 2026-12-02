@@ -1,0 +1,169 @@
+{
+  "observed_at_utc": "2026-12-02T03:27:04.541027+00:00",
+  "api_url": "https://flooreplay-api.onrender.com/api/v1",
+  "frontend_url": "https://frontend-tau-khaki-26.vercel.app",
+  "expected_commit": "7fb98dfd409b71166c78128ba2e3515070e6b87e",
+  "observed_api_build": "7fb98dfd409b71166c78128ba2e3515070e6b87e",
+  "synthetic_analysis_id": "03ac0564-8a79-40b4-8501-aefb905a729d",
+  "status": "PUBLIC_CHECKS_PASSED_FULL_ACCEPTANCE_PENDING",
+  "checks": [
+    {
+      "check": "liveness",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 311.12
+    },
+    {
+      "check": "database_readiness",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 737.34
+    },
+    {
+      "check": "public_capabilities",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 334.81
+    },
+    {
+      "check": "deployed_build_identity",
+      "passed": true,
+      "observed_build": "7fb98dfd409b71166c78128ba2e3515070e6b87e",
+      "expected_build": "7fb98dfd409b71166c78128ba2e3515070e6b87e"
+    },
+    {
+      "check": "public_order_list",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 400.6
+    },
+    {
+      "check": "public_synthetic_orders_seeded",
+      "passed": true
+    },
+    {
+      "check": "public_order_replay:CONFLICTING",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 800.93
+    },
+    {
+      "check": "public_order_outcome:CONFLICTING",
+      "passed": true
+    },
+    {
+      "check": "public_order_replay:READY",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 792.15
+    },
+    {
+      "check": "public_order_outcome:READY",
+      "passed": true
+    },
+    {
+      "check": "public_order_timeline",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 403.61
+    },
+    {
+      "check": "public_order_timeline_contains_conflict_and_resolution",
+      "passed": true
+    },
+    {
+      "check": "public_regression_runs",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 479.36
+    },
+    {
+      "check": "public_complete_regression_run",
+      "passed": true
+    },
+    {
+      "check": "public_synthetic_library",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 847.2
+    },
+    {
+      "check": "spa_delivery:/",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 129.3
+    },
+    {
+      "check": "spa_delivery:/orders/POLO-221/timeline",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 361.93
+    },
+    {
+      "check": "spa_delivery:/incidents/INC-001?revision=2",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 139.2
+    },
+    {
+      "check": "spa_delivery:/evaluation",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 131.55
+    },
+    {
+      "check": "anonymous_denial:/analyses/no-access/ai-runs",
+      "status": 401,
+      "passed": true,
+      "elapsed_ms": 305.72,
+      "failure_category": "SIGN_IN_REQUIRED"
+    },
+    {
+      "check": "anonymous_denial:/incidents/search/hybrid",
+      "status": 401,
+      "passed": true,
+      "elapsed_ms": 305.37,
+      "failure_category": "SIGN_IN_REQUIRED"
+    },
+    {
+      "check": "anonymous_denial:/incidents/imports/preview",
+      "status": 401,
+      "passed": true,
+      "elapsed_ms": 301.43,
+      "failure_category": "SIGN_IN_REQUIRED"
+    },
+    {
+      "check": "deterministic_synthetic_investigation",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 906.15
+    },
+    {
+      "check": "saved_report_read",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 959.32
+    },
+    {
+      "check": "cited_record_read",
+      "status": 200,
+      "passed": true,
+      "elapsed_ms": 322.22
+    }
+  ],
+  "paid_calls": 0,
+  "persistence_probe": null,
+  "pending": [
+    "authenticated owner/reviewer login",
+    "workspace permissions on the deployed build",
+    "private synthetic imports/reviews/exports",
+    "hosted restart persistence",
+    "browser fallback/deep-link rendering"
+  ],
+  "limitations": [
+    "SPA HTTP delivery does not establish rendered browser behavior.",
+    "The public stage creates one deterministic synthetic report. The authenticated stage also creates one synthetic private incident with two revisions. Neither dispatches paid generation.",
+    "Build identity is server-declared and checked against the supplied Git deployment commit.",
+    "This is an observation of the deployed commit, not acceptance of undeployed local changes."
+  ]
+}
