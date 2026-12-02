@@ -1,6 +1,6 @@
 # FloorReplay frontend
 
-The React and TypeScript frontend provides the incident library, evidence workbench, CSV import flow and evaluation views. Vite builds the app; React Router handles navigation and TanStack Query manages API data. The original operator-coverage workbench remains available under `/coverage`.
+The React and TypeScript frontend for FloorReplay 2.0: the order list, order decision workbench, knowledge timeline, replay lab, review queue and CSV intake. Vite builds the app, React Router handles navigation and TanStack Query manages API data. `src/lib/decisions.ts` is the only module that calls the decisions API, using the bindings generated from the backend's OpenAPI contract. The earlier incident workbench and the operator-coverage archive stay reachable under "Earlier versions".
 
 ## Run locally
 
@@ -19,18 +19,18 @@ Leave `VITE_API_BASE` unset to use the local proxy. For a hosted build, use the 
 
 | Route | Page |
 |---|---|
-| `/` | Incident library |
-| `/demo` | Synthetic incident demonstration |
-| `/incidents/:id` | Incident workbench |
-| `/incidents/imports` | Incident CSV imports |
-| `/evaluation` | Incident evaluation |
-| `/operations` | Operational receipts |
+| `/` | Order decisions: the urgent orders and their latest outcomes |
+| `/orders/:orderId` | Order decision workbench: gate, constraints, recommendation and the human record |
+| `/orders/:orderId/timeline` | Knowledge timeline: replay the order at each knowledge time |
+| `/lab` | Replay lab: compare a candidate policy and adopt it |
+| `/review` | Review queue for extracted note signals |
+| `/imports` | CSV preview and publish |
 | `/workspaces` | Workspace management |
-| `/coverage` | Archived operator-coverage library |
-| `/coverage/workbench` | Coverage replay workbench |
-| `/coverage/notes` | Coverage notes |
-| `/coverage/imports` | Coverage imports |
-| `/coverage/comparison` | Coverage comparison |
+| `/operations` | Operational receipts (owners) |
+| `/investigations`, `/incidents/:id`, `/incidents/imports`, `/demo`, `/evaluation` | Earlier version: shortfall investigations (v1) |
+| `/coverage`, `/coverage/*` | Earlier version: archived operator-coverage workbench |
+
+The hosted build (`VITE_API_BASE` set) shows a notice while the API wakes from idle and keeps retrying reads for about two minutes. The free API host sleeps when unused.
 
 Owners and invited reviewers sign in through the app shell. The session token stays in browser memory, so reloading the page requires another sign-in. Sign-in, sign-out and session expiry clear the query cache. A `401` response for the current authenticated session expires it and prompts the user to sign in again.
 
@@ -50,4 +50,4 @@ pnpm preview
 
 Playwright tests need a running API with seed data. From the repository root, run `make e2e-install` to install Chromium, then `make e2e`. The test configuration starts or reuses a Vite server. `E2E_BASE_URL` selects a different frontend address.
 
-The [product guide](../docs/v1/PRODUCT.md) explains the incident workflow. [DEVELOPMENT.md](../docs/v1/DEVELOPMENT.md) records the design and verification history of the original coverage workbench.
+[PRODUCT.md](../PRODUCT.md) and [ARCHITECTURE.md](../ARCHITECTURE.md) describe the order decision product. The [v1 product guide](../docs/v1/PRODUCT.md) and [DEVELOPMENT.md](../docs/v1/DEVELOPMENT.md) cover the earlier versions.

@@ -1,21 +1,27 @@
-# Local demonstration
+# Demo media
 
-The recording follows a synthetic incident through evidence revision changes, source inspection, proposal submission and approval. It uses an authenticated disposable owner. Approval records a human decision; it does not execute a factory action.
+Recorded from the public hosted demo, which uses the synthetic "Tiruppur Knits" workspace. Nothing here needs an account or makes a write.
 
-The final screens show that OpenAI is unavailable and display the release dataset integrity report. The recording makes no paid provider calls. The dataset has 120 historical episodes, 30 development investigations and 30 locked investigations. Its 60 arithmetic and structure checks do not cover semantic leakage or independent claim support; those reviews remain pending.
+| File | Shows |
+| --- | --- |
+| `walkthrough.gif`, `walkthrough.mp4` | Order list → POLO-221 workbench → knowledge timeline scrub (READY, CONFLICTING, READY) → fact details → replay lab, about 25 seconds |
+| `order-workbench.png` | POLO-221 at the 13:00 IST cutoff: ACCEPT, evidence gate READY, constraint checks and the decision digest |
+| `knowledge-timeline.png` | The same order at 10:30 IST, when the dyeing-house shade note puts the stock figure in conflict |
+| `replay-lab.png` | A candidate policy compared with the adopted one, with its parameter changes |
 
-Artifacts produced by the recording:
+To record again, run this from `frontend/` so the script can use its Playwright install. Pass a base URL to record a local stack instead of the hosted demo.
 
-- `flooreplay-local-demo.webm`: browser recording.
-- `incident-workbench.png`: deterministic workbench screenshot.
-- `evaluation.png`: release integrity and historical evaluation screenshot.
-- `recording-manifest.json`: incident and analysis identity, cutoff and verification limits.
-- `flooreplay-demo.mp4` and `flooreplay-demo.gif`: a 20-second launch video of the redesigned workbench (1920x1080, 30fps, with music) and its looping preview for the repository README. Both show the saved synthetic report with the API unavailable and were rendered from the running app.
+```sh
+node ../docs/demo/record-demo.mjs
+```
 
-Historical Qwen output is labeled as an archive and does not establish OpenAI quality. This recording verifies the local browser workflow. Actual OpenAI generation, embeddings, independent semantic review and a hosted smoke test each require separate evidence.
+The script writes the screenshots and `walkthrough.webm`. Convert the video for the README with:
 
-To record against an isolated application database, set `E2E_BASE_URL`, `E2E_API_BASE`, `E2E_USERNAME` and `E2E_PASSWORD` in the shell, then run `node docs/demo/record-demo.mjs` from the repository root. Credentials should identify a disposable owner. The password field is masked, session tokens stay in browser memory, and the recorder refuses to generate a draft when provider generation is enabled. The recording creates a fresh deterministic analysis and appends its submission and approval records to the isolated database.
+```sh
+cd docs/demo
+ffmpeg -ss 1.8 -i walkthrough.webm -c:v libx264 -pix_fmt yuv420p -crf 26 -movflags +faststart walkthrough.mp4
+ffmpeg -ss 1.8 -i walkthrough.webm -vf "fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" walkthrough.gif
+rm walkthrough.webm
+```
 
-## Screenshot refresh
-
-`incident-workbench.png` and `evaluation.png` were recaptured after the production-board redesign from the app's saved synthetic demo data, with the API unavailable. They show the saved deterministic report, not the authenticated session the recorder produces. `flooreplay-local-demo.webm` and `recording-manifest.json` still describe the earlier recording of the previous interface and should be regenerated with `record-demo.mjs` against an isolated backend.
+The `-ss 1.8` skips the blank page and loading state before the order list appears. Media for the earlier incident workbench is in [docs/v1/demo](../v1/demo/README.md).

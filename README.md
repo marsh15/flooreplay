@@ -1,10 +1,14 @@
 # FloorReplay 2.0
 
+[![Release verification](https://github.com/marsh15/flooreplay/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/marsh15/flooreplay/actions/workflows/verify.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 FloorReplay helps knit-garment exporters in Tiruppur and Coimbatore decide whether to accept an urgent order. It reconstructs what was known at a chosen time, shows the evidence and arithmetic behind each check, and records the merchandiser’s final outcome and reason.
 
-[Open the public demo](https://frontend-tau-khaki-26.vercel.app) · [Run locally](#run-locally) · [Verify the project](#verification) · [Release evidence](RELEASE_STATUS.md)
+[Open the public demo](https://frontend-tau-khaki-26.vercel.app) · [Technical case study](docs/technical-case-study.md) · [Run locally](#run-locally) · [Verify the project](#verification) · [Release evidence](RELEASE_STATUS.md)
 
-The demo uses a fictional factory and synthetic data. Public hosted acceptance passed on November 28, 2026. Private hosted acceptance is pending. The default policy is a draft awaiting practitioner review. [Release status](RELEASE_STATUS.md#2026-11-28-hosted-public-verification)
+![Walkthrough: the POLO-221 order decision, its knowledge timeline moving from READY to CONFLICTING and back, a fact's provenance, and the replay lab.](docs/demo/walkthrough.gif)
+
+The demo uses a fictional factory and synthetic data, and the default policy values are illustrative. The hosted demo runs on a free plan, so the first visit after a quiet spell can take about a minute while the API wakes. [Release status](RELEASE_STATUS.md)
 
 ## Try the demo
 
@@ -97,6 +101,10 @@ Use `make generate-api` after changing an HTTP schema. CI checks that OpenAPI, t
 ## Scope and operations
 
 - Evidence arrives as CSVs. A material fabric or trims shortfall requires review. The workbench leaves split-shipment planning to the operator. [Product scope](PRODUCT.md)
-- The note benchmark contains 100 draft labels awaiting review. The hosted demo also has a process-local anonymous replay limit. [Known limits and release validation](RELEASE_STATUS.md#remaining-release-validation)
+- Note extraction is built and tested but not offered in the web app, and its 100-note benchmark has unreviewed draft labels, so no model accuracy is claimed. The anonymous replay limit is per process. [Scope decisions and known limits](RELEASE_STATUS.md#scope-decisions)
 - Earlier versions remain available in the navigation. The sewing-line investigation workbench has its own [documentation](docs/v1/), and the operator-coverage product has a `coverage-v1` tag.
 - Hosted deployment uses Vercel, Render and Neon. The runbooks cover that setup, container deployment, backups and recovery. [Hosted deployment](DEPLOY_VERCEL.md) · [Container deployment](DEPLOY.md)
+
+## License
+
+[MIT](LICENSE)

@@ -70,11 +70,13 @@ The Compose journey opened POLO-221 from the order list at the seeded demo cutof
 
 The earlier independent review verified that anonymous replays are limited to 120 a minute per client, order summaries use the same settled cutoff as the decision view, and seeding works on a clock earlier than the demo date. The open items from that review were duplicate submissions and historical coverage reconstruction.
 
-## Remaining release validation
+## Scope decisions
 
-- **Private hosted acceptance is pending.** The public demo passed hosted acceptance. The private stage needs owner and reviewer test accounts and a dedicated test workspace. [Deployment runbook](DEPLOY.md)
-- **No practitioner validation.** No interview is recorded. The constraint list and default parameters are drafts ([discovery notes](docs/v2/discovery.md)).
-- **No model accuracy.** The 100-note English, Tamil and Tanglish corpus (`backend/evaluation/note-benchmark-v1/`) holds unreviewed draft labels, and no model has been scored against it. Extraction is not reachable from the web app. A Tamil speaker must review the labels before any comparison is meaningful.
+FloorReplay 2.0 is complete as a synthetic-data portfolio release. These are deliberate boundaries, not unfinished work:
+
+- **Hosted acceptance covers the public demo.** The private owner flow (sign-in, recording a decision, adopting a policy) is verified in CI on every push against a disposable database. Running it against production would need dedicated production test accounts. [Deployment runbook](DEPLOY.md)
+- **Policy defaults are illustrative.** No practitioner interview took place. The constraint list and default parameters come from the [draft discovery pack](docs/v2/discovery.md) and should be validated before real use.
+- **Note extraction claims no accuracy.** The 100-note English, Tamil and Tanglish corpus (`backend/evaluation/note-benchmark-v1/`) has unreviewed draft labels, and no model has been scored against it. Extraction is not reachable from the web app. A Tamil speaker would need to review the labels before any comparison means anything.
 - **No load or abuse testing.** The anonymous replay limit lives in process memory, so it resets on restart and does not span instances.
 
 ## Known limits
@@ -86,8 +88,8 @@ The earlier independent review verified that anonymous replays are limited to 12
 - An order's timeline shows at most 500 facts.
 - The live browser spec's signed-in half adopts a policy, which a workspace can do once, so it needs a freshly loaded sandbox (CI provides one).
 
-## Next steps that need a person
+## Before any real-world use
 
-1. Review the Tamil gold labels before using the benchmark to make claims.
-2. Verify a production database backup, confirm the API deployment and run `scripts/hosted_acceptance.py` with owner and reviewer credentials. Record the dated receipt in `docs/evidence/`.
-3. Hold at least two practitioner conversations before presenting the default policy as validated.
+1. Hold practitioner conversations and record any changes in [docs/v2/changelog.md](docs/v2/changelog.md) before treating the default policy as validated.
+2. Have a Tamil speaker review the benchmark labels before making extraction claims.
+3. Run `scripts/hosted_acceptance.py` with production owner and reviewer credentials after verifying a database backup, and record the receipt in `docs/evidence/`.
