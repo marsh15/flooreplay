@@ -1,0 +1,14 @@
+name: Keep the hosted demo awake
+# The free Render plan sleeps the API after 15 idle minutes, and waking it takes about a minute.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Request API liveness
+        run: curl --fail --silent --show-error --max-time 120 --retry 2 https://flooreplay-api.onrender.com/api/v1/health/live
