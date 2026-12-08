@@ -1,5 +1,19 @@
 # Release status: FloorReplay 2.0 (order decisions)
 
+## 2026-12-08 finalization verification
+
+The public demo passed all 25 acceptance checks on hosted build `7fb98df`. The locally built frontend and its isolated API passed the same 25 checks. The private browser flow recorded a decision, adopted a policy with its acknowledgement, and reopened the historical decision. Authenticated production acceptance remains outside the public demo scope.
+
+The release bundle exporter now requires a test database name and rejects recorded provider evaluation runs. The six public bundles, OpenAPI schema, and TypeScript bindings reproduced byte for byte. A fresh PostgreSQL 17 migration, idempotent seed, upgrade from `20261126_decision_replay_keys`, and backup restore all passed. The prior-revision upgrade and restore preserved the seeded records.
+
+All 118 browser cases passed across the full run and a single-worker recheck. The first run passed 115 and timed out in three cases. The recheck passed all three against the built frontend, with a fresh private owner sandbox. The live timeline test now verifies the slider value after each keyboard move before continuing.
+
+The full backend run passed 1,377 cases and reported two PostgreSQL disk-full errors. Both affected cases passed on recheck, along with the saved bundle timezone test and two new tests for rejecting unsafe exports. All 17 release script tests passed.
+
+The Compose build succeeded on retry after the host recovered disk space. PostgreSQL, FastAPI, and nginx became healthy. The running stack passed all 25 public checks and all 10 deployment smoke checks, including acceptance of the configured CORS origin and rejection of a separate origin. An API restart retained all 212 facts, six evaluations, and one regression run. The 390-pixel live workflow produced zero console or API errors, and the offline browser suite recorded zero axe violations across 20 desktop and mobile views.
+
+The dependency audit reported no Python advisories and one low-severity frontend advisory for minimatch in the TypeScript ESLint dependency tree. The high-severity audit threshold passed.
+
 ## 2026-12-02 portfolio release
 
 [PR #9](https://github.com/marsh15/flooreplay/pull/9) finished the release, merged as `7fb98df`. CI on `07efb44` had failed only because the rollback-drill tests resolve an earlier commit that a shallow checkout lacks. CI now fetches full history, and the PR's release workflow passed in full. On `main` the same commit failed twice in the live timeline spec (`decisions-live.spec.ts:44`: after `ArrowRight` the cutoff stayed at 09:00) and passed on the third attempt. The spec passes locally, including under two workers, so it is recorded as an intermittent CI-only flake. [PR verification run](https://github.com/marsh15/flooreplay/actions/runs/46801473965) · [main run](https://github.com/marsh15/flooreplay/actions/runs/46802349642)

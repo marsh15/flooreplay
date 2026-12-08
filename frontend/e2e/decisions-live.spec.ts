@@ -34,17 +34,21 @@ test('an anonymous visitor walks the public demo', async ({ page }) => {
   // Scrub back in time: before the dyeing note it is READY, with the note it is CONFLICTING.
   await page.getByRole('link', { name: 'Knowledge timeline' }).click()
   const scrubber = page.getByRole('slider', { name: 'Knowledge-time cutoff' })
-  await scrubber.focus()
-  // Wait for each move to land in the URL (the real state) before pressing the next key and
-  // before looking at the replay it produces. 09:00, 10:30 and 12:30 IST are the knowledge times.
+  // Wait for the native slider to reflect each navigation before sending the next key.
+  // The URL can change before React renders the new value. The knowledge times are 09:00,
+  // 10:30, and 12:30 IST.
+  await expect(scrubber).toHaveValue('2')
   await scrubber.press('Home')
   await expect(page).toHaveURL(/cutoff=2026-10-22T03%3A30%3A00Z/)
+  await expect(scrubber).toHaveValue('0')
   await expect(page.getByText('Gate: READY')).toBeVisible()
   await scrubber.press('ArrowRight')
   await expect(page).toHaveURL(/cutoff=2026-10-22T05%3A00%3A00Z/)
+  await expect(scrubber).toHaveValue('1')
   await expect(page.getByText('Gate: CONFLICTING')).toBeVisible()
   await scrubber.press('End')
   await expect(page).toHaveURL(/cutoff=2026-10-22T07%3A00%3A00Z/)
+  await expect(scrubber).toHaveValue('2')
   await expect(page.getByText('Gate: READY')).toBeVisible()
   await expect(page.getByText(/dyeing|fabric qc/i).first()).toBeVisible()
   await scrubber.press('Home')

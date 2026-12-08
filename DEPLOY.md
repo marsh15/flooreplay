@@ -52,11 +52,13 @@ For browser tests, create an owner in this test database, start the API on port 
 
 The GitHub Actions workflow repeats lint, type and build checks, fresh migration, two seed runs, backend integration tests, dataset validation, generated API and report consistency, dependency audits, and browser tests. It runs without provider keys. Configure branch protection in the hosting repository.
 
+To regenerate the public frontend bundles with `make export-demo`, point `FLOORREPLAY_DATABASE_URL` at a freshly migrated and seeded disposable `_test` database. Export reads from the selected database, and the resulting JSON ships with the public frontend.
+
 ## Render and Neon setup
 
 1. Create the Neon database and verify that `CREATE EXTENSION IF NOT EXISTS vector` succeeds. Use the direct database connection for migration/owner commands; the API may use a transaction-pooled connection. The application uses transaction-level advisory locks, never a session lock that must survive pooling.
 2. Connect the repository to a Render Blueprint using `render.yaml` to create the API. Import the same repository into Vercel with Root Directory `frontend` for the static frontend.
-3. Set API `FLOORREPLAY_DATABASE_URL` to the SQLAlchemy URL, beginning `postgresql+psycopg://` with TLS required. Set `FLOORREPLAY_OPENAI_API_KEY` as a secret. Set `FLOORREPLAY_CORS_ORIGINS` to a JSON array containing the exact HTTPS frontend origin, such as `["https://YOUR-PROJECT.vercel.app"]`.
+3. Set API `FLOORREPLAY_DATABASE_URL` to the SQLAlchemy URL, beginning `postgresql+psycopg://` with TLS required. Set `FLOORREPLAY_CORS_ORIGINS` to a JSON array containing the exact HTTPS frontend origin, such as `["https://YOUR-PROJECT.vercel.app"]`. To enable optional generation, set `FLOORREPLAY_OPENAI_API_KEY` as a backend secret.
 4. In Vercel, set frontend `VITE_API_BASE` to the public HTTPS API base ending `/api/v1`. Never put the provider key in a `VITE_*` variable. Redeploy the Vercel frontend after changing its API base.
 5. Deploy the API; its start command migrates and seeds with frozen runtime dependencies. It records `RENDER_GIT_COMMIT` as the build identity. The readiness endpoint checks the expected migration revision before accepting traffic.
 6. From a trusted terminal with the production backend database environment, run `uv run python -m flooreplay account-create owner --role owner`, then create invited reviewers. The free service need not provide an interactive shell: the CLI can connect directly to Neon from a trusted workstation.
