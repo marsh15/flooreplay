@@ -15,6 +15,33 @@ from flooreplay.seeding import run_seed
 pytestmark = pytest.mark.skipif(os.environ.get("FLOORREPLAY_SKIP_DB") == "1", reason="database not available")
 
 
+def test_demo_export_rejects_an_operational_database_before_writing(tmp_path, monkeypatch) -> None:
+    def unexpected_session():
+        pytest.fail("Demo export attempted to open an operational database")
+
+    monkeypatch.setattr(release_tools.settings, "database_url", "postgresql+psycopg://localhost/flooreplay")
+    monkeypatch.setattr(release_tools, "session_scope", unexpected_session)
+    directory = tmp_path / "bundle"
+    with pytest.raises(ValueError, match="freshly seeded _test database"):
+        release_tools.export_demo(directory)
+    assert not directory.exists()
+
+
+def test_demo_export_rejects_recorded_provider_runs_before_writing(tmp_path, monkeypatch) -> None:
+    @contextmanager
+    def export_session():
+        yield None
+
+    monkeypatch.setattr(release_tools, "session_scope", export_session)
+    monkeypatch.setattr(
+        release_tools, "evaluation_report", lambda session: {"current_provider": {"attempted": 1}}
+    )
+    directory = tmp_path / "bundle"
+    with pytest.raises(ValueError, match="without provider evaluation runs"):
+        release_tools.export_demo(directory)
+    assert not directory.exists()
+
+
 def test_demo_export_is_identical_across_database_timezones(tmp_path, monkeypatch) -> None:
     run_seed()
     exports = []

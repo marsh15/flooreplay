@@ -189,11 +189,9 @@ test('a pending-review conflict refreshes the stale proposal card', async ({ pag
     })
   })
   await page.goto('/incidents/INC-001')
-  const card = page
-    .locator('article')
-    .filter({
-      has: page.getByRole('heading', { name: proposal.type.replaceAll('_', ' '), exact: true }),
-    })
+  const card = page.locator('article').filter({
+    has: page.getByRole('heading', { name: proposal.type.replaceAll('_', ' '), exact: true }),
+  })
   await card.getByRole('button', { name: 'Submit for review', exact: true }).click()
   await expect(card.getByRole('button', { name: 'Record review', exact: true })).toBeVisible()
   await expect(card.getByRole('button', { name: 'Submit for review', exact: true })).toHaveCount(0)
