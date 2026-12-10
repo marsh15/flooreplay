@@ -1,5 +1,9 @@
 # Release status: FloorReplay 2.0 (order decisions)
 
+## 2026-12-10 final hosted acceptance
+
+[PR #10](https://github.com/marsh15/flooreplay/pull/10) merged the export guard, the timeline spec fix and the December 8 verification record as `e9825e1`. CI passed on the first run. After Render reported build `e9825e1`, the public demo passed all 25 hosted acceptance checks with no paid calls. [Receipt](docs/evidence/hosted-public-2026-12-10.json)
+
 ## 2026-12-08 finalization verification
 
 The public demo passed all 25 acceptance checks on hosted build `7fb98df`. The locally built frontend and its isolated API passed the same 25 checks. The private browser flow recorded a decision, adopted a policy with its acknowledgement, and reopened the historical decision. Authenticated production acceptance remains outside the public demo scope.
