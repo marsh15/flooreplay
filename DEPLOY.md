@@ -64,7 +64,11 @@ To regenerate the public frontend bundles with `make export-demo`, point `FLOORR
 6. From a trusted terminal with the production backend database environment, run `uv run python -m flooreplay account-create owner --role owner`, then create invited reviewers. The free service need not provide an interactive shell: the CLI can connect directly to Neon from a trusted workstation.
 7. Publish the corpus explicitly: `uv run python -m flooreplay corpus-publish release-v1 --cutoff 2026-09-30T00:00:00+00:00 --owner owner`. Indexing is a separate paid command: `uv run python -m flooreplay corpus-index release-v1 --owner owner`. Confirm allowance with `uv run python -m flooreplay usage` first.
 
-Render's free web service can sleep after inactivity and has ephemeral local storage. Database reports, accounts, sessions, AI runs, embeddings, and allowance are therefore stored in PostgreSQL. Describe the first request after sleeping as a cold start; do not claim warm latency for it. See [Render free service behavior](https://render.com/docs/free). The frontend's `vercel.json` rewrites browser routes to `/index.html` for refresh and deep links.
+Render's free web service can sleep after inactivity and has ephemeral local storage. Database reports, accounts, sessions, AI runs, embeddings, and allowance are therefore stored in PostgreSQL. Describe the first request after sleeping as a cold start; do not claim warm latency for it. See [Render free service behavior](https://render.com/docs/free).
+
+To keep the free API warm, point an external uptime monitor (for example UptimeRobot or cron-job.org) at `https://YOUR-API.onrender.com/api/v1/health/live` every 5 minutes. The liveness route does not touch the database, so it keeps the web service awake without waking Neon compute. One service kept awake all month uses about 744 of Render's 750 free instance hours. The `keep-demo-awake.yml` GitHub workflow is only a backup: GitHub ran its 10-minute schedule one to four times a day in December 2026.
+
+The frontend's `vercel.json` rewrites browser routes to `/index.html` for refresh and deep links.
 
 ## Hosted acceptance evidence
 

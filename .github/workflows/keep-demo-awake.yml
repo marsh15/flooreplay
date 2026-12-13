@@ -1,5 +1,8 @@
 name: Keep the hosted demo awake
 # The free Render plan sleeps the API after 15 idle minutes, and waking it takes about a minute.
+# GitHub runs scheduled workflows on a best-effort basis: from 3 to 12 December 2026 this ran
+# one to four times a day, not every 10 minutes. It is a backup; an external uptime monitor
+# that requests /api/v1/health/live every 5 minutes is what keeps the demo warm (DEPLOY.md).
 on:
   schedule:
     - cron: '*/10 * * * *'

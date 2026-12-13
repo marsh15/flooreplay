@@ -41,7 +41,7 @@ Claude Haiku 5.5 at high effort implemented the delegated slices and reviewed th
 
 ## Remaining completion evidence
 
-1. Interview three to five relevant practitioners using the [existing protocol](../../practitioner-interview.md). Record their real workflow and contrary feedback before assuming the application fits it.
+1. Interview three to five relevant practitioners using the [existing protocol](../practitioner-interview.md). Record their real workflow and contrary feedback before assuming the application fits it.
 2. Observe consenting practitioners completing an investigation. Use the [comparison protocol](../comparative-pilot.md), retain raw observations and failures, and publish measured findings only after they exist.
 3. Run authenticated acceptance against the actual hosted release and verify deployment, recovery and ownership for that environment. Local database and browser success is not hosted acceptance.
 4. Keep independent human review of AI claims separate from deterministic correctness. This pass made no paid FloorReplay provider requests and produced no new model-accuracy claim.

@@ -1,5 +1,13 @@
 # Release status: FloorReplay 2.0 (order decisions)
 
+## 2026-12-13 handover check
+
+`main` at `183ddf4` was clean, with no open pull requests or issues. Release verification passed, and the hosted API reported build `e9825e1` (the later commit changed documentation only). The Python audit found no advisories. The frontend audit still reports the low-severity `minimatch` advisory in development tooling; its fix (11.0.10) was published on 30 November and was left for a later update.
+
+The keep-awake workflow did not keep the API warm. Its schedule asks for a ping every 10 minutes, but from 3 to 12 December GitHub ran it one to four times a day, and the readiness check took 77 seconds on a cold start. The December 2 note that the workflow pings every 10 minutes describes its schedule, not its runs. [DEPLOY.md](DEPLOY.md) now names an external uptime monitor on the liveness route as the reliable option, and the workflow remains as a backup.
+
+The version 1 interview protocol, recovery drill and operations monitoring notes moved from `docs/` to `docs/v1/`, beside the other version 1 documents that link to them.
+
 ## 2026-12-10 final hosted acceptance
 
 [PR #10](https://github.com/marsh15/flooreplay/pull/10) merged the export guard, the timeline spec fix and the December 8 verification record as `e9825e1`. CI passed on the first run. After Render reported build `e9825e1`, the public demo passed all 25 hosted acceptance checks with no paid calls. [Receipt](docs/evidence/hosted-public-2026-12-10.json)
