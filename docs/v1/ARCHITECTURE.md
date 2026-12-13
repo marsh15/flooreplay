@@ -101,7 +101,7 @@ Docker Compose runs pgvector/PostgreSQL, the API and an nginx static frontend wi
 
 Operational receipts retain allowlisted route templates, actor and request IDs, latency and failure category. Provider runs retain request correlation, provider receipt IDs and reservation identity. Expired or uncertain work remains inspectable and cannot silently dispatch again. The public replay limiter is process-local; replicated deployment requires a shared execution limiter. A worker architecture remains pending measured timeout and throughput evidence.
 
-See [deployment](../../DEPLOY_VERCEL.md), [monitoring](../operations-monitoring.md), [recovery](../recovery-drill.md) and [the technical case study](technical-case-study.md).
+See [deployment](../../DEPLOY_VERCEL.md), [monitoring](operations-monitoring.md), [recovery](recovery-drill.md) and [the technical case study](technical-case-study.md).
 
 ## Source map
 

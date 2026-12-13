@@ -30,7 +30,7 @@ Browser verification exposed a report-identity navigation race, fixed by pinning
 
 ## Production ownership
 
-The [recovery drill](../recovery-drill.md) documents isolated restore verification, every-table content digests, synthetic fixtures, measured timings and rollback compatibility. The old public-data release cannot be a compatible rollback after introducing confidential workspaces: removing authorization would expose private data. An additive schema alone is insufficient.
+The [recovery drill](recovery-drill.md) documents isolated restore verification, every-table content digests, synthetic fixtures, measured timings and rollback compatibility. The old public-data release cannot be a compatible rollback after introducing confidential workspaces: removing authorization would expose private data. An additive schema alone is insufficient.
 
 Private records now use member-scoped workspaces. HTTP reads, search, evidence, exports, saved reports, retrieval and review packets share that boundary. Factory-local IDs and retry keys are namespaced; original external IDs and source bytes remain preserved. Legacy records with uncertain ownership are quarantined rather than guessed public. Administrative CLI access is a trusted boundary, not an ordinary customer interface.
 

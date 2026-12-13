@@ -19,7 +19,7 @@ The number maps to the original review. "Now" means a bounded deliverable in the
 
 | Idea | Order | Concrete deliverable | Acceptance evidence or gate |
 |---|---|---|---|
-| 1. Validate the problem | External | Practitioner interviews and anonymized decision log | Recurring problem identified independently; [interview protocol](../practitioner-interview.md) |
+| 1. Validate the problem | External | Practitioner interviews and anonymized decision log | Recurring problem identified independently; [interview protocol](practitioner-interview.md) |
 | 2. Pick a recurring job | Now | Supervisor shortfall investigation in product, entry flow and demo | First-time walkthrough with purpose and completion path |
 | 3. Measure the existing process | External | Comparable spreadsheet/phone and FloorReplay cases | Actual timed observations, errors and assistance; [pilot template](comparative-pilot.md) |
 | 4. Correct documentation | Now | Product, demo, architecture, README and release evidence agree | No legacy workflow or unsupported release claims |
@@ -98,4 +98,4 @@ The fifth pass completes the safe first-visit simulation, work filters, explicit
 
 ## Sixth-priority production ownership
 
-The private workspace boundary, opaque factory-local identities, scoped retrieval/review, request receipts, in-app alerts and interrupted-operation inspection are implemented. Verified local restore and API rollback receipts are linked in [recovery evidence](../recovery-drill.md). The [technical case study](technical-case-study.md) distinguishes software evidence from unmeasured customer benefit. Actual public hosted checks are dated and tied to `f5bab391`; authenticated hosted flows and restart persistence still need a designated acceptance account/environment. External alert delivery, hosted verification of the new private boundary, frontend asset rollback and production-scale recovery remain separate gates.
+The private workspace boundary, opaque factory-local identities, scoped retrieval/review, request receipts, in-app alerts and interrupted-operation inspection are implemented. Verified local restore and API rollback receipts are linked in [recovery evidence](recovery-drill.md). The [technical case study](technical-case-study.md) distinguishes software evidence from unmeasured customer benefit. Actual public hosted checks are dated and tied to `f5bab391`; authenticated hosted flows and restart persistence still need a designated acceptance account/environment. External alert delivery, hosted verification of the new private boundary, frontend asset rollback and production-scale recovery remain separate gates.
