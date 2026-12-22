@@ -255,3 +255,115 @@ test('home explains when the workspace cannot be found', async ({ page }) => {
   ).toHaveAttribute('href', '/investigations')
   await expect(page.getByText('No orders yet')).toHaveCount(0)
 })
+
+test('a member settles a lot and QC conflict on the latest replay only', async ({ page }) => {
+  const posted: { workspace: string | null; body: unknown }[] = []
+  const conflict = {
+    ...readyDecision,
+    gate: {
+      state: 'CONFLICTING',
+      coverage_used: null,
+      findings: [
+        {
+          code: 'conflict_rule',
+          state: 'CONFLICTING',
+          entity_key: 'lot:L-9',
+          fact_ids: ['lot-9', 'qc-9'],
+          detail: 'rule qc_claims_against_lot: lot-9 and qc-9 conflict',
+          rule_id: 'qc_claims_against_lot',
+        },
+      ],
+    },
+    facts: [
+      { id: 'lot-9', kind: 'fabric_lot', payload: { qty: { value: '4000', unit: 'm' } } },
+      {
+        id: 'qc-9',
+        kind: 'fabric_qc',
+        payload: { qty: { value: '1200', unit: 'm' }, issue: 'shade_fail' },
+      },
+    ].map((fact) => ({
+      ...fact,
+      entity_key: 'lot:L-9',
+      valid_from: '2026-10-22T03:00:00Z',
+      valid_to: null,
+      known_at: '2026-10-22T03:00:00Z',
+      supersedes_id: null,
+      source: 'supplier_updates',
+      artifact_id: null,
+    })),
+  }
+  await page.route('**/api/v1/**', (route) => {
+    const url = new URL(route.request().url())
+    const path = url.pathname
+    if (path.endsWith('/auth/login'))
+      return route.fulfill({
+        json: {
+          token: 'synthetic-member',
+          user: { id: 'member', username: 'member', display_name: 'Maya', role: 'reviewer' },
+        },
+      })
+    if (path.endsWith('/workspaces'))
+      return route.fulfill({
+        json: {
+          items: [{ id: 'ws-a', name: 'Factory A', visibility: 'private', role: 'member' }],
+        },
+      })
+    if (path.endsWith('/decisions/orders')) return route.fulfill({ json: orders })
+    if (path.endsWith('/orders/POLO-221')) return route.fulfill({ json: conflict })
+    if (path.endsWith('/resolutions')) {
+      posted.push({
+        workspace: url.searchParams.get('workspace_id'),
+        body: route.request().postDataJSON(),
+      })
+      return route.fulfill({
+        json: {
+          fact_id: 'resolution-1',
+          entity_key: 'lot:L-9',
+          usable_qty: { value: '2800', unit: 'm' },
+          reviewer: 'Maya',
+          known_at: '2026-10-22T06:00:00Z',
+          usable_from: '2026-10-22T06:02:00Z',
+        },
+      })
+    }
+    return route.fulfill({ status: 404, json: { detail: 'Unexpected conflict request' } })
+  })
+  await page.goto('/')
+  await page.getByRole('link', { name: /POLO-221/ }).click()
+  await expect(page.getByRole('heading', { name: /POLO-221/ })).toBeVisible()
+  const form = page.getByRole('form', { name: 'Resolve lot L-9' })
+  await expect(form).toHaveCount(0) // signed out: read only
+
+  await page.getByRole('link', { name: 'Order decisions' }).first().click()
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByLabel('Username').fill('member')
+  await page.getByLabel('Password').fill('synthetic-password')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByLabel('Workspace').selectOption('ws-a')
+  await page.getByRole('link', { name: /POLO-221/ }).click()
+  // The link opened a pinned cutoff, so the page points to the latest replay instead.
+  const replay = page.getByRole('link', { name: 'Replay the latest evidence' })
+  await expect(replay).toBeVisible()
+  await expect(form).toHaveCount(0)
+  await replay.click()
+  await expect(form.getByText(/Stock says 4000 m/)).toBeVisible()
+  const save = form.getByRole('button', { name: 'Save usable quantity' })
+  await expect(save).toBeDisabled()
+  await form.getByLabel(/Usable quantity of L-9/).fill('2800')
+  await form.getByLabel('Reason for L-9').fill('Rolls were inspected again.')
+  await save.click()
+  await expect(form.getByText('Saved. Replays include it from 11:32:00 IST.')).toBeVisible()
+  expect(posted).toEqual([
+    {
+      workspace: 'ws-a',
+      body: {
+        rule_id: 'qc_claims_against_lot',
+        left_fact_id: 'lot-9',
+        right_fact_id: 'qc-9',
+        usable_qty: '2800',
+        reason: 'Rolls were inspected again.',
+      },
+    },
+  ])
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+})

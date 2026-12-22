@@ -3,255 +3,164 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 
 import { Limits, PageHeader, Section, StatusTag } from '@/components/board'
-import { SpanHighlight } from '@/components/decisions/SpanHighlight'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { WorkspacePicker } from '@/components/decisions/WorkspacePicker'
-import { useDecisionWorkspace } from '@/lib/decision-workspace'
-import { listReviewItems, resolveReviewItem } from '@/lib/decisions'
+import { DEMO_WORKSPACE, useDecisionWorkspace } from '@/lib/decision-workspace'
+import { assignReviewItem, listReviewItems, resolveReviewItem } from '@/lib/decisions'
 import type { ReviewAction, ReviewItem } from '@/lib/decisions-types'
 import { useAuth } from '@/components/Auth'
 import { ApiError } from '@/lib/http'
 import { formatInstant } from '@/lib/status'
 
-type FieldDraft = { value: string; evidence: string }
+type Change = (item: ReviewItem) => Promise<void>
+
+function displayValue(value: unknown) {
+  if (value == null) return 'None'
+  return typeof value === 'string' ? value : JSON.stringify(value)
+}
 
 function ReviewCard({
   item,
-  onResolve,
+  userId,
+  onChange,
   pending,
 }: {
   item: ReviewItem
-  onResolve: (
-    item: ReviewItem,
-    action: ReviewAction,
-    reason: string,
-    corrected?: Record<string, FieldDraft>,
-  ) => void
+  userId: string | undefined
+  onChange: (change: Change) => void
   pending: boolean
 }) {
   const [reason, setReason] = useState('')
-  const [drafts, setDrafts] = useState<Record<string, FieldDraft>>(() =>
-    Object.fromEntries(
-      (item.fields ?? []).map((field) => [
-        field.name,
-        {
-          value:
-            typeof field.value === 'string'
-              ? field.value
-              : field.value == null
-                ? ''
-                : JSON.stringify(field.value),
-          evidence: field.evidence ?? '',
-        },
-      ]),
-    ),
-  )
   const hasReason = reason.trim().length > 0
-  const changedDrafts = Object.fromEntries(
-    (item.fields ?? []).flatMap((field) => {
-      const draft = drafts[field.name]
-      const originalValue =
-        typeof field.value === 'string'
-          ? field.value
-          : field.value == null
-            ? ''
-            : JSON.stringify(field.value)
-      const originalEvidence = field.evidence ?? ''
-      return draft && (draft.value !== originalValue || draft.evidence !== originalEvidence)
-        ? [[field.name, draft] as const]
-        : []
-    }),
-  )
+  const isDecision = item.kind === 'decision'
+  // The API confirms a field without a new fact only when the note did not mention it.
+  const onlyMissing = item.fields.every((field) => field.status === 'missing')
+  const resolve = (action: ReviewAction) => onChange(() => resolveReviewItem(item, action, reason))
 
   return (
     <article className="space-y-4 rounded-sm border border-border bg-card p-4 sm:p-5">
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 className="font-semibold">{item.note_id ?? item.order_id ?? item.id}</h3>
+          <h3 className="font-semibold">{item.order_id ?? item.id}</h3>
           <p className="mt-1 font-mono text-xs text-muted-foreground">
             {item.kind} · {item.id} · {formatInstant(item.created_at)}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Assigned to: {item.assignee ?? 'Unassigned'}
+            Assigned to:{' '}
+            {item.assignee ? (item.assignee === userId ? 'You' : item.assignee) : 'Unassigned'}
           </p>
+        </div>
+        <StatusTag tone="limit">Needs review</StatusTag>
+      </header>
+      {isDecision ? (
+        <p className="text-sm">
+          This order still needs a final decision.{' '}
           {item.order_id ? (
             <Link
-              className="mt-2 inline-flex underline underline-offset-2"
-              to={`/orders/${encodeURIComponent(item.order_id)}`}
+              className="underline underline-offset-2"
+              to={`/orders/${encodeURIComponent(item.order_id)}?evaluation=${encodeURIComponent(item.id)}`}
             >
               Open order {item.order_id}
             </Link>
           ) : null}
-        </div>
-        <StatusTag tone="limit">Needs review</StatusTag>
-      </header>
-      {item.note_text ? (
-        <div className="rounded-sm border border-border bg-background px-3 py-2 text-sm">
-          <SpanHighlight text={item.note_text} fields={item.fields ?? []} />
-        </div>
-      ) : item.fields?.some((field) => field.span) ? (
-        <div className="rounded-sm border border-border bg-background px-3 py-2 text-sm">
-          <p className="mb-1 text-xs text-muted-foreground">
-            The source note is not stored with this item. Evidence quoted from it:
-          </p>
-          <ul className="space-y-1">
-            {item.fields
-              .filter((field) => field.span)
-              .map((field) => (
-                <li key={field.name}>
-                  <span className="font-medium">{field.name.replaceAll('_', ' ')}:</span>{' '}
-                  <q lang="und">{field.span!.text}</q>{' '}
-                  <span className="text-xs text-muted-foreground">
-                    (characters {field.span!.start}–{field.span!.end})
-                  </span>
-                </li>
-              ))}
-          </ul>
-        </div>
+        </p>
       ) : (
-        <p className="text-sm text-muted-foreground">No source note is attached to this item.</p>
+        <ul className="space-y-3">
+          {item.fields.map((field) => (
+            <li key={field.name} className="border-t border-border pt-3 text-sm">
+              <h4 className="font-semibold">{field.name.replaceAll('_', ' ')}</h4>
+              <p className="mt-1">
+                Claimed value: <span className="font-mono">{displayValue(field.value)}</span>
+              </p>
+              {field.span ? (
+                <p className="mt-1">
+                  Quoted from the note: <q lang="und">{field.span.text}</q>{' '}
+                  <span className="text-xs text-muted-foreground">
+                    (characters {field.span.start}–{field.span.end})
+                  </span>
+                </p>
+              ) : null}
+              <p className="mt-1 text-xs text-muted-foreground">
+                Field status: {field.status} · Failed checks:{' '}
+                {field.failed_checks.join(', ') || 'None recorded'}
+              </p>
+            </li>
+          ))}
+        </ul>
       )}
-      {item.fields?.length ? (
-        <div className="space-y-4">
-          {item.fields.map((field) => {
-            const draft = drafts[field.name] ?? { value: '', evidence: '' }
-            return (
-              <section
-                key={field.name}
-                className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2"
-              >
-                <div className="sm:col-span-2">
-                  <h4 className="text-sm font-semibold">{field.name.replaceAll('_', ' ')}</h4>
-                  <p className="mt-1 text-xs text-muted-foreground">Field status: {field.status}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Failed checks:{' '}
-                    {field.failed_checks.length ? field.failed_checks.join(', ') : 'None recorded'}
-                  </p>
-                </div>
-                <label className="space-y-1 text-sm font-medium">
-                  Value for {field.name} in {item.id}
-                  <Input
-                    value={draft.value}
-                    onChange={(event) => {
-                      const value = event.currentTarget.value
-                      setDrafts((current) => ({ ...current, [field.name]: { ...draft, value } }))
-                    }}
-                  />
-                </label>
-                <label className="space-y-1 text-sm font-medium">
-                  Evidence for {field.name} in {item.id}
-                  <Input
-                    value={draft.evidence}
-                    onChange={(event) => {
-                      const evidence = event.currentTarget.value
-                      setDrafts((current) => ({ ...current, [field.name]: { ...draft, evidence } }))
-                    }}
-                  />
-                </label>
-              </section>
-            )
-          })}
-        </div>
-      ) : null}
-      <label
-        className="block max-w-2xl space-y-1 text-sm font-medium"
-        htmlFor={`reason-${item.id}`}
-      >
-        Reason for {item.id}
-        <Input
-          id={`reason-${item.id}`}
-          value={reason}
-          onChange={(event) => setReason(event.currentTarget.value)}
-        />
-      </label>
+      {isDecision ? null : (
+        <label className="block max-w-2xl space-y-1 text-sm font-medium">
+          Reason for {item.id}
+          <Input
+            value={reason}
+            maxLength={2000}
+            onChange={(event) => setReason(event.currentTarget.value)}
+          />
+        </label>
+      )}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={!hasReason || pending} onClick={() => onResolve(item, 'confirm', reason)}>
-          Confirm {item.id}
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={!hasReason || pending || Object.keys(changedDrafts).length === 0}
-          onClick={() => onResolve(item, 'correct', reason, changedDrafts)}
-        >
-          Correct {item.id}
-        </Button>
-        <Button
-          variant="destructive"
-          disabled={!hasReason || pending}
-          onClick={() => onResolve(item, 'reject', reason)}
-        >
-          Reject {item.id}
-        </Button>
+        {!isDecision && onlyMissing ? (
+          <Button disabled={!hasReason || pending} onClick={() => resolve('confirm')}>
+            Confirm not stated in {item.id}
+          </Button>
+        ) : null}
+        {isDecision ? null : (
+          <Button
+            variant="destructive"
+            disabled={!hasReason || pending}
+            onClick={() => resolve('reject')}
+          >
+            Reject {item.id}
+          </Button>
+        )}
+        {!item.assignee && userId ? (
+          <Button
+            variant="outline"
+            disabled={pending}
+            onClick={() => onChange(() => assignReviewItem(item, userId))}
+          >
+            Assign {item.id} to me
+          </Button>
+        ) : null}
       </div>
     </article>
   )
 }
 
 export function ReviewQueue() {
-  const { epoch } = useAuth()
+  const { user, epoch } = useAuth()
   const workspace = useDecisionWorkspace()
   const client = useQueryClient()
-  const [notice, setNotice] = useState('')
+  const writable = Boolean(user) && workspace !== DEMO_WORKSPACE
   const items = useQuery({
     queryKey: ['decisions', 'review-items', workspace, epoch],
-    queryFn: listReviewItems,
+    queryFn: () => listReviewItems({ sync: writable }),
   })
-  const resolveMutation = useMutation({
-    mutationFn: ({
-      item,
-      action,
-      reason,
-      corrected,
-    }: {
-      item: ReviewItem
-      action: ReviewAction
-      reason: string
-      corrected?: Record<string, FieldDraft>
-    }) =>
-      resolveReviewItem(item, {
-        action,
-        reason: reason.trim(),
-        ...(action === 'correct' && corrected
-          ? {
-              corrected: Object.fromEntries(
-                Object.entries(corrected).map(([name, field]) => [
-                  name,
-                  {
-                    value: field.value.trim() ? field.value : null,
-                    evidence: field.evidence.trim() ? field.evidence : null,
-                  },
-                ]),
-              ),
-            }
-          : {}),
-      }),
-    onSuccess: async () => {
-      setNotice('Review action recorded.')
-      await client.invalidateQueries({ queryKey: ['decisions', 'review-items'] })
-    },
-    onError: () => setNotice('The review action could not be recorded. Try again.'),
+  const change = useMutation({
+    mutationFn: ({ item, apply }: { item: ReviewItem; apply: Change }) => apply(item),
+    // A source with several fields can be partly saved before a failure, so reload either way.
+    onSettled: () => client.invalidateQueries({ queryKey: ['decisions', 'review-items'] }),
   })
+  const signedOut = items.error instanceof ApiError && items.error.status === 401
 
   return (
     <div className="space-y-8">
       <PageHeader title="Review queue">
         <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
-          Check extracted evidence against the original note. Confirm, correct, or reject each item
-          with a reason.
+          Orders recorded as “needs review” stay here until someone records a final decision. Note
+          extractions that failed a check are listed with the text they quote.
         </p>
       </PageHeader>
       <WorkspacePicker />
       <Section
         title="Items needing review"
-        detail="Evidence spans point to exact source text, including Tamil and Tanglish notes."
+        detail="Only the assignee or a workspace owner can close a note item. Recording a final decision closes an order."
       >
         {items.isPending ? <p role="status">Loading review items…</p> : null}
         {items.isError ? (
-          <Limits
-            tone={items.error instanceof ApiError && items.error.status === 401 ? 'info' : 'danger'}
-          >
-            {items.error instanceof ApiError && items.error.status === 401
+          <Limits tone={signedOut ? 'info' : 'danger'}>
+            {signedOut
               ? 'Sign in to see the review queue. It is only available in your own workspaces.'
               : 'Review items are unavailable. Try again later.'}
           </Limits>
@@ -270,19 +179,22 @@ export function ReviewQueue() {
               <ReviewCard
                 key={item.id}
                 item={item}
-                pending={resolveMutation.isPending}
-                onResolve={(target, action, reason, corrected) => {
-                  setNotice('')
-                  resolveMutation.mutate({ item: target, action, reason, corrected })
-                }}
+                userId={user?.id}
+                pending={change.isPending}
+                onChange={(apply) => change.mutate({ item, apply })}
               />
             ))}
           </div>
         ) : null}
-        {notice ? (
+        {change.isSuccess ? (
           <p role="status" className="mt-3 text-sm">
-            {notice}
+            Review action recorded.
           </p>
+        ) : null}
+        {change.isError ? (
+          <Limits tone="danger" role="alert">
+            {change.error.message}
+          </Limits>
         ) : null}
       </Section>
     </div>

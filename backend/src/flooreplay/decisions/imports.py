@@ -30,7 +30,7 @@ from pathlib import PurePath
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from flooreplay.decisions.facts import validate_fact
+from flooreplay.decisions.facts import semantic_digest, validate_fact
 from flooreplay.decisions.gate import CoverageDecl
 from flooreplay.decisions.types import (
     Fact,
@@ -222,7 +222,7 @@ def _json_value(row: dict[str, str], mapping: dict[str, str], field: str, *, req
         return None
     try:
         return json.loads(text, parse_float=Decimal)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         raise _RowProblem(field, "invalid_json", f"{field!r} must contain valid JSON.") from exc
 
 
@@ -294,6 +294,9 @@ def _facts_for_row(profile_name: str, profile: SourceProfile, row: dict[str, str
             raise _RowProblem("date", "missing_value", "A work date is required.")
         available = _decimal(row, mapping, units, "available_minutes")
         efficiency = _plain_number(row, mapping, "efficiency_pct", required=False)
+        if efficiency is not None and not 0 < efficiency <= 1:
+            # The capacity check cannot use anything else, so the line-day would never be evaluated.
+            raise _RowProblem("efficiency_pct", "efficiency_not_a_fraction", "Enter efficiency as a fraction above 0 and up to 1, for example 0.62 for 62%.")
         made.append(_fact(profile_name, profile, raw_digest, row_number, "", FactKind.LINE_CAPACITY, f"line:{line_id}:{work_date.isoformat()}", {"available_minutes": available, "efficiency_pct": efficiency}, as_of))
         order_id = _text(row, mapping, "commitment_order_id", required=False)
         committed = _decimal(row, mapping, units, "committed_minutes", required=False)
@@ -332,6 +335,25 @@ def _facts_for_row(profile_name: str, profile: SourceProfile, row: dict[str, str
         lot_hint = _text(row, mapping, "lot_hint", required=False)
         notes.append(NoteRecord(note_id=note_id, lot_hint=lot_hint, text=note_text or "", note_digest=decision_digest(note_text or "")))
     return made, notes
+
+
+def _contradictions(facts: list[Fact]) -> list[ImportProblem]:
+    """Rows that state different values for one entity at the same instant.
+
+    Neither row is newer, so publishing both would leave the entity in a tie no later step can
+    settle. Repeating the same values is harmless (one lot on several allocation rows), and QC
+    results are separate events that may share a lot.
+    """
+    first: dict[tuple[FactKind, str], Fact] = {}
+    problems: list[ImportProblem] = []
+    for fact in facts:
+        if fact.kind is FactKind.FABRIC_QC:
+            continue
+        kept = first.setdefault((fact.kind, fact.entity_key), fact)
+        if kept is fact or semantic_digest(kept) == semantic_digest(fact):
+            continue
+        problems.append(_problem(int(fact.payload["row_number"]), "row", "contradictory_rows", f"This row and row {kept.payload['row_number']} give different values for {fact.entity_key}. Keep one row, or combine them."))
+    return problems
 
 
 _REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
@@ -389,12 +411,17 @@ def preview_import(raw: bytes, *, filename: str, profile: str, column_mapping: d
     for field in sorted(missing_required_mappings):
         problems.append(_problem(0, field, "mapping_required", f"Map the required field {field!r} to a CSV column."))
     units = dict(units or {})
-    if profile == "erp-fabric-stock" and coverage_qualities is None:
+    if profile == "erp-fabric-stock" and not coverage_qualities:
         problems.append(_problem(0, "coverage_qualities", "coverage_required", "ERP stock previews require explicitly declared coverage qualities."))
     if profile != "erp-fabric-stock" and coverage_qualities is not None:
         problems.append(_problem(0, "coverage_qualities", "coverage_not_allowed", "Coverage qualities apply only to ERP fabric stock."))
+    if coverage_qualities is not None and any(not quality or quality != quality.strip() for quality in coverage_qualities):
+        problems.append(_problem(0, "coverage_qualities", "invalid_coverage_quality", "Coverage qualities cannot be blank or start or end with a space."))
+    if not rows and not problems:
+        # An empty stock file would otherwise declare every lot of its covered qualities as zero.
+        problems.append(_problem(0, "file", "no_rows", "The CSV has a header but no data rows."))
     if as_of.tzinfo is not None and as_of.utcoffset() is not None and not problems:
-        if profile == "erp-fabric-stock" and coverage_qualities is not None:
+        if profile == "erp-fabric-stock" and coverage_qualities:
             coverage = CoverageDecl(profile=source, as_of=as_of, qualities=frozenset(coverage_qualities))
         for row_number, row in enumerate(rows, start=2):
             before = len(facts), len(notes)
@@ -415,6 +442,11 @@ def preview_import(raw: bytes, *, filename: str, profile: str, column_mapping: d
                 del facts[before[0]:]
                 del notes[before[1]:]
                 problems.append(_problem(row_number, "row", "invalid_fact", str(exc)))
+            except RecursionError:
+                del facts[before[0]:]
+                del notes[before[1]:]
+                problems.append(_problem(row_number, "row", "invalid_fact", "The row's JSON is nested too deeply."))
+        problems.extend(_contradictions(facts))
     facts.sort(key=lambda fact: fact.id)
     notes.sort(key=lambda note: note.note_id)
     status: Literal["READY", "BLOCKED"] = "BLOCKED" if problems else "READY"

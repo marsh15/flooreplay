@@ -24,8 +24,13 @@ FABRIC usable stock. Per lot, `lot.qty - sum(QC qty)` over claims in `checks_pas
 `confirmed`. A `needs_review` claim cannot be trusted: it is not subtracted, and its fact id is
 reported in `pending_review_fact_ids` (T9 forces NEEDS_REVIEW), unless a resolution names it.
 `corrected` and `rejected` claims are neither subtracted nor pending. A visible `review_queue`
-resolution with a reviewer and a readable `resolved_payload.usable_qty` replaces the lot's
-usable amount (the newest by known_at, then id); QC claims on that lot are then not subtracted.
+resolution with a reviewer and a readable `resolved_payload.usable_qty` states how much of the
+lot is usable considering the QC claim it names; that claim is then not subtracted again. The
+newest answer per claim counts (by known_at, then id). Answers to several claims add up: each
+further one takes off what it withholds, `lot.qty - usable_qty`, so the order in which they were
+given does not matter. An answer to a claim that was since replaced is dropped while an answer to
+a visible claim remains. `decision-v1` reads only the newest answer on the lot and subtracts no
+other claim; its stored results must keep reproducing.
 Per-lot usable stock is not floored at zero, so an over-claim stays visible; the SAFETY base
 is floored at zero.
 
@@ -434,7 +439,8 @@ class _Evaluator:
         fact, lot = max(candidates, key=lambda c: c[0].valid_from)
         return _factors_of(fact, lot)
 
-    def _resolution(self, lot: Fact) -> tuple[Fact, ResolutionPayload] | None:
+    def _resolutions(self, lot: Fact) -> list[tuple[Fact, ResolutionPayload]]:
+        """The reviewed answers that apply to this lot: the newest per QC claim, by claim id."""
         found: list[tuple[Fact, ResolutionPayload]] = []
         for fact in events(self.snapshot, FactKind.RESOLUTION, lot.entity_key):
             if fact.source is not SourceProfile.REVIEW_QUEUE:
@@ -446,9 +452,18 @@ class _Evaluator:
                 continue
             if payload.reviewer.strip() and "usable_qty" in payload.resolved_payload:
                 found.append((fact, payload))
-        if not found:
-            return None
-        return max(found, key=lambda p: (p[0].known_at, p[0].id))
+        found.sort(key=lambda p: (p[0].known_at, p[0].id))
+        if self.policy.engine_version == CURRENT_ENGINE_VERSION:
+            newest = {
+                claim: answer
+                for answer in found
+                for claim in (answer[1].left_fact_id, answer[1].right_fact_id)
+                if claim != lot.id
+            }
+            visible = {qc.id for qc in events(self.snapshot, FactKind.FABRIC_QC, lot.entity_key)}
+            # When every answered claim has since been replaced, all the answers still hold stock back.
+            return [newest[claim] for claim in sorted(newest.keys() & visible or newest)]
+        return found[-1:]
 
     @staticmethod
     def _usable_qty(fact: Fact, payload: ResolutionPayload) -> Quantity:
@@ -601,20 +616,24 @@ class _Evaluator:
         ids.add(fact.id)
         factors = _factors_of(fact, lot) or colour_factors
         supply, note = _convert(lot.qty, unit, factors, round_up=False, fact=fact, ids=ids)
-        resolution = self._resolution(fact)
+        resolutions = self._resolutions(fact)
         cleared: set[str] = set()
-        if resolution is not None:
-            res_fact, res_payload = resolution
+        terms = [_term(supply, note)]
+        usable = supply
+        for index, (res_fact, res_payload) in enumerate(resolutions):
             ids.add(res_fact.id)
-            cleared = {res_payload.left_fact_id, res_payload.right_fact_id}
+            cleared |= {res_payload.left_fact_id, res_payload.right_fact_id}
             usable_qty = self._usable_qty(res_fact, res_payload)
-            usable, usable_note = _convert(
+            stated, stated_note = _convert(
                 usable_qty, unit, factors, round_up=False, fact=res_fact, ids=ids
             )
-            terms = [f"resolution {res_fact.id} usable_qty {_term(usable, usable_note)}"]
-        else:
-            terms = [_term(supply, note)]
-            usable = supply
+            answer = f"resolution {res_fact.id} usable_qty {_term(stated, stated_note)}"
+            if index == 0:
+                usable, terms = stated, [answer]
+                continue
+            whole, whole_note = _convert(lot.qty, unit, factors, round_up=True, fact=fact, ids=ids)
+            usable -= max(whole - stated, Decimal(0))
+            terms.append(f"({_term(whole, whole_note)} − {answer})")
         for qc in events(self.snapshot, FactKind.FABRIC_QC, key):
             claim = _typed(qc, FabricQcPayload)
             if claim.review_state is ReviewState.NEEDS_REVIEW:
@@ -622,7 +641,7 @@ class _Evaluator:
                     calc.pending.add(qc.id)
                     ids.add(qc.id)
                 continue
-            if resolution is not None and (
+            if resolutions and (
                 self.policy.engine_version != CURRENT_ENGINE_VERSION or qc.id in cleared
             ):
                 continue

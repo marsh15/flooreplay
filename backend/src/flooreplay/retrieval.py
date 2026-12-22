@@ -115,6 +115,18 @@ def index_corpus(corpus_id: str, user_id: str, purpose: str = "evaluation") -> d
     return {"corpus_id": corpus_id, "indexed_cards": indexed, "model": settings.openai_embedding_model, "dimensions": 512}
 
 
+# Refusals raised before any reservation: the search never started, so its key stays usable.
+UNSTARTED_REFUSALS = frozenset({
+    "INVALID_QUERY", "INVALID_CUTOFF", "NOT_FOUND", "CORPUS_NOT_INDEXED", "MISSING_API_CONFIGURATION",
+    "EMBEDDING_LIMIT", "EMBEDDING_IN_PROGRESS", "EXECUTION_CAPACITY_FULL", "ALLOWANCE_EXHAUSTED",
+})
+
+
+def _lock_request(session: Session, user_id: str, request_key: str) -> None:
+    """Serialise retries of one search. The spending lock is global, so it is not used for this."""
+    session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(json.dumps(["retrieval", user_id, request_key]), 0))))
+
+
 def _hybrid_search(query: str, user_id: str, request_key: str, corpus_id: str, cutoff: datetime, exclude_id: str | None = None, timeout: float = 60) -> dict[str, Any]:
     started = time.monotonic()
     if not query.strip() or len(query) > 1000 or not request_key or len(request_key) > 120:
@@ -158,7 +170,7 @@ def _hybrid_search(query: str, user_id: str, request_key: str, corpus_id: str, c
 def hybrid_search(query: str, user_id: str, request_key: str, corpus_id: str, cutoff: datetime, exclude_id: str | None = None, timeout: float = 60) -> dict[str, Any]:
     identity = hashlib.sha256(json.dumps([query, corpus_id, cutoff.isoformat(), exclude_id]).encode()).hexdigest()
     with session_scope() as session:
-        lock(session)
+        _lock_request(session, user_id, request_key)
         existing = session.scalar(select(RetrievalRun).where(RetrievalRun.user_id == user_id, RetrievalRun.request_key == request_key))
         if existing:
             if existing.identity != identity:
@@ -176,11 +188,14 @@ def hybrid_search(query: str, user_id: str, request_key: str, corpus_id: str, cu
         run_id = run.id
     try:
         result = _hybrid_search(query, user_id, request_key, corpus_id, cutoff, exclude_id, timeout)
-    except Exception:
+    except Exception as exc:
         with session_scope() as session:
             failed = session.get(RetrievalRun, run_id)
             assert failed is not None
-            failed.status = "FAILED"
+            if isinstance(exc, ServiceError) and exc.code in UNSTARTED_REFUSALS:
+                session.delete(failed)
+            else:
+                failed.status = "FAILED"  # a provider call may have been billed; never retried
         raise
     with session_scope() as session:
         complete = session.get(RetrievalRun, run_id)
@@ -264,7 +279,7 @@ def lexical_search(query: str, user_id: str, request_key: str, corpus_id: str, c
     started = time.monotonic()
     identity = hashlib.sha256(json.dumps(["lexical-v1", query, corpus_id, cutoff.isoformat(), exclude_id]).encode()).hexdigest()
     with session_scope() as session:
-        lock(session)
+        _lock_request(session, user_id, request_key)
         existing = session.scalar(select(RetrievalRun).where(RetrievalRun.user_id == user_id, RetrievalRun.request_key == request_key))
         if existing:
             if existing.identity != identity:

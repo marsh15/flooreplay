@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     # client (in-memory, per process — resets on restart, which is honest for
     # a single-instance demo host).
     public_replays_per_hour: int = Field(default=20, ge=1)
+    # Header the hosting proxy sets to the visitor's address, for per-client limits. Only name a
+    # header the proxy always overwrites: a client could otherwise choose its own identity.
+    # Empty uses the socket peer, which is the proxy itself when there is one.
+    client_ip_header: str = Field(default="", pattern=r"^[A-Za-z0-9-]*$")
     cors_origins: list[str] = []
 
     @field_validator("cors_origins")

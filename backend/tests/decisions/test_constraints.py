@@ -16,7 +16,7 @@ from __future__ import annotations
 import ast
 import random
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -53,7 +53,7 @@ from flooreplay.decisions.constraints import (
     evaluate_constraints,
 )
 from flooreplay.decisions.gate import GateResult
-from flooreplay.decisions.policy import DEFAULT_POLICY_V1, PolicyDocument
+from flooreplay.decisions.policy import DEFAULT_POLICY_V1, DEFAULT_POLICY_V2, PolicyDocument
 from flooreplay.decisions.types import (
     ConstraintId,
     ConstraintStatus,
@@ -435,6 +435,43 @@ def test_a_resolution_clears_the_pending_review_of_the_claim_it_names_only() -> 
 
     assert pending("qc-1") == ()
     assert pending("qc-other") == ("qc-1",)
+
+
+def two_answers(newest: str) -> World:
+    """A 500 kg lot with claims of 200 and 50 kg, answered 480 and 490 kg usable."""
+
+    def answer(claim: str, usable: str) -> Fact:
+        minute = 40 if claim == newest else 30
+        return resolution_fact(
+            f"res-{claim}", "lot:LOT-N1", rule_id="qc_claims_against_lot",
+            left_fact_id="w-lot-navy", right_fact_id=claim, usable_qty=kg(usable),
+            valid_from=AS_OF.replace(minute=minute), known_at=AS_OF.replace(minute=minute),
+        )
+
+    world = ready_world().with_facts(
+        qc_fact("qc-1", "LOT-N1", "200"), qc_fact("qc-2", "LOT-N1", "50"),
+        answer("qc-1", "480"), answer("qc-2", "490"),
+    )
+    return replace(world, policy=DEFAULT_POLICY_V2)
+
+
+@pytest.mark.parametrize("newest", ["qc-1", "qc-2"])
+def test_answers_to_two_claims_add_up_in_either_order(newest: str) -> None:
+    result = one(run(two_answers(newest).with_facts(qc_fact("qc-3", "LOT-N1", "5"))), FABRIC, "NAVY")
+    # 20 withheld for the first claim, 10 for the second, and the unanswered claim of 5 in full.
+    assert values(result)["usable:lot:LOT-N1"] == "465 kg"
+    assert {"res-qc-1", "res-qc-2"} <= set(result.fact_ids)
+
+
+@pytest.mark.parametrize("newest", ["qc-1", "qc-2"])
+def test_answers_whose_claims_were_both_replaced_do_not_depend_on_order(newest: str) -> None:
+    later = AS_OF.replace(minute=45)
+    world = two_answers(newest).with_facts(
+        qc_fact("qc-1b", "LOT-N1", "100", supersedes_id="qc-1", known_at=later),
+        qc_fact("qc-2b", "LOT-N1", "40", supersedes_id="qc-2", known_at=later),
+    )
+    # 470 from the earlier answers, less both replacement claims, which nobody has answered yet.
+    assert values(one(run(world), FABRIC, "NAVY"))["usable:lot:LOT-N1"] == "330 kg"
 
 
 def test_an_unreadable_resolution_usable_qty_is_not_evaluated() -> None:

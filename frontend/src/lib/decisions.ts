@@ -12,10 +12,9 @@ import type {
   OrdersResponse,
   PolicyDiffResponse,
   PolicyList,
-  PublishImportBody,
   RecordDecisionBody,
   RegressionRun,
-  ResolveReviewItemBody,
+  ReviewAction,
   ReviewItem,
   ReviewItemsResponse,
   StartRegressionRunBody,
@@ -32,15 +31,23 @@ type Schemas = components['schemas']
 const base = '/decisions'
 const pathId = (value: string) => encodeURIComponent(value)
 
-/** `/decisions<path>?workspace_id=…&<extra>`: every route is scoped to one workspace. */
-function scoped(path: string, extra: Record<string, string | undefined> = {}): string {
-  const query = new URLSearchParams({ workspace_id: decisionWorkspace.get() })
+/**
+ * `/decisions<path>?workspace_id=…&<extra>`: every route is scoped to one workspace. An operation
+ * with several requests reads the workspace once and passes it on, because the person can switch
+ * workspace between them.
+ */
+function scoped(
+  path: string,
+  extra: Record<string, string | undefined> = {},
+  workspace = decisionWorkspace.get(),
+): string {
+  const query = new URLSearchParams({ workspace_id: workspace })
   for (const [key, value] of Object.entries(extra)) if (value) query.set(key, value)
   return `${base}${path}?${query.toString()}`
 }
 
-function post<T>(path: string, body: unknown, extra?: Record<string, string>): Promise<T> {
-  return apiRequest<T>(scoped(path, extra), { method: 'POST', body: JSON.stringify(body) })
+function post<T>(path: string, body: unknown, workspace?: string): Promise<T> {
+  return apiRequest<T>(scoped(path, {}, workspace), { method: 'POST', body: JSON.stringify(body) })
 }
 
 const NOT_RECORDED = 'Not recorded'
@@ -92,8 +99,15 @@ export function recordDecision(orderId: string, body: RecordDecisionBody): Promi
   return post(`/orders/${pathId(orderId)}/records`, body)
 }
 
-function rawPolicies(): Promise<Schemas['PolicyList']> {
-  return apiRequest(scoped('/policies'))
+/** States how much of a lot is usable despite a QC claim. */
+export function resolveConflict(
+  body: Schemas['ResolveRequest'],
+): Promise<Schemas['ResolutionView']> {
+  return post('/resolutions', body)
+}
+
+function rawPolicies(workspace?: string): Promise<Schemas['PolicyList']> {
+  return apiRequest(scoped('/policies', {}, workspace))
 }
 
 export async function listPolicies(): Promise<PolicyList> {
@@ -122,11 +136,13 @@ export async function getPolicyDiff(
   baseDigest: string,
   candidateDigest: string,
 ): Promise<PolicyDiffResponse> {
-  const list = await rawPolicies()
-  return post<Schemas['PolicyDiffView']>('/policies/diff', {
+  const workspace = decisionWorkspace.get()
+  const list = await rawPolicies(workspace)
+  const body: Schemas['PolicyDiffRequest'] = {
     baseline: policyDocument(list, baseDigest),
     candidate: policyDocument(list, candidateDigest),
-  } satisfies Schemas['PolicyDiffRequest'])
+  }
+  return post<Schemas['PolicyDiffView']>('/policies/diff', body, workspace)
 }
 
 function readRun(raw: Schemas['RegressionRunView']): RegressionRun {
@@ -149,12 +165,13 @@ function readRun(raw: Schemas['RegressionRunView']): RegressionRun {
 
 /** Runs the whole stored case suite under the adopted policy and the candidate. */
 export async function startRegressionRun(body: StartRegressionRunBody): Promise<RegressionRun> {
-  const list = await rawPolicies()
-  const raw = await post<Schemas['RegressionRunView']>('/regression-runs', {
+  const workspace = decisionWorkspace.get()
+  const list = await rawPolicies(workspace)
+  const request: Schemas['RegressionRequest'] = {
     baseline: policyDocument(list, list.adopted),
     candidate: policyDocument(list, body.policy_digest),
-  } satisfies Schemas['RegressionRequest'])
-  return readRun(raw)
+  }
+  return readRun(await post('/regression-runs', request, workspace))
 }
 
 export async function getRegressionRun(id: string): Promise<RegressionRun> {
@@ -169,7 +186,7 @@ export async function latestRegressionRun(candidateDigest: string): Promise<Regr
   return raw.items.length ? readRun(raw.items[0]) : null
 }
 
-export async function adoptPolicy(_digest: string, body: AdoptPolicyBody): Promise<void> {
+export async function adoptPolicy(body: AdoptPolicyBody): Promise<void> {
   await post(`/regression-runs/${pathId(body.run_id)}/adopt`, {
     acknowledgements: body.acknowledgements,
   } satisfies Schemas['AdoptRequest'])
@@ -177,9 +194,14 @@ export async function adoptPolicy(_digest: string, body: AdoptPolicyBody): Promi
 
 const PENDING_STATES = new Set(['OPEN', 'ASSIGNED'])
 
-/** The backend queues one item per flagged field; the screen shows them together per source. */
-export async function listReviewItems(): Promise<ReviewItemsResponse> {
-  const raw = await apiRequest<Schemas['ReviewItemList']>(scoped('/review-items'))
+/**
+ * The backend queues one item per flagged field; the screen shows them together per source.
+ * `sync` first queues evidence stored since the last visit. It is idempotent and needs a member.
+ */
+export async function listReviewItems({ sync }: { sync: boolean }): Promise<ReviewItemsResponse> {
+  const workspace = decisionWorkspace.get()
+  if (sync) await post('/review-items/sync', {}, workspace)
+  const raw = await apiRequest<Schemas['ReviewItemList']>(scoped('/review-items', {}, workspace))
   const groups = new Map<string, ReviewItem>()
   for (const row of raw.items) {
     if (!PENDING_STATES.has(row.state)) continue
@@ -190,7 +212,6 @@ export async function listReviewItems(): Promise<ReviewItemsResponse> {
         id: key,
         kind: row.source_kind === 'EVALUATION' ? 'decision' : 'extraction',
         fields: [],
-        field_items: {},
         created_at: row.created_at,
         assignee: row.assignee_id,
         ...(row.entity_key?.startsWith('order:')
@@ -199,55 +220,36 @@ export async function listReviewItems(): Promise<ReviewItemsResponse> {
       }
       groups.set(key, item)
     }
-    item.fields = [
-      ...(item.fields ?? []),
-      {
-        name: row.field,
-        value: row.claimed_value,
-        evidence: row.evidence_span?.text ?? null,
-        span: row.evidence_span,
-        status: row.field_status,
-        failed_checks: row.check_codes,
-      },
-    ]
-    item.field_items[row.field] = row.id
+    item.fields.push({
+      item_id: row.id,
+      name: row.field,
+      value: row.claimed_value,
+      span: row.evidence_span,
+      status: row.field_status,
+      failed_checks: row.check_codes,
+    })
   }
   return { items: [...groups.values()] }
 }
 
-function asText(value: unknown): string | null {
-  if (value == null) return null
-  return typeof value === 'string' ? value : JSON.stringify(value)
+async function postPerField(item: ReviewItem, action: string, body: object): Promise<void> {
+  const workspace = decisionWorkspace.get()
+  for (const field of item.fields)
+    await post(`/review-items/${pathId(field.item_id)}/${action}`, body, workspace)
 }
 
 /** Applies one decision to every flagged field of a review item, one request per field. */
-export async function resolveReviewItem(
+export function resolveReviewItem(
   item: ReviewItem,
-  body: ResolveReviewItemBody,
+  action: ReviewAction,
+  reason: string,
 ): Promise<void> {
-  const note = body.reason
-  for (const field of item.fields ?? []) {
-    const id = item.field_items[field.name]
-    if (!id) continue
-    const route = `/review-items/${pathId(id)}`
-    if (body.action === 'reject') {
-      await post(`${route}/reject`, { note } satisfies Schemas['NoteRequest'])
-    } else if (body.action === 'confirm') {
-      await post(`${route}/confirm`, {
-        note,
-        value: asText(field.value),
-      } satisfies Schemas['ConfirmRequest'])
-    } else if (body.corrected && field.name in body.corrected) {
-      await post(`${route}/correct`, {
-        note,
-        value: asText(body.corrected[field.name].value),
-      } satisfies Schemas['CorrectRequest'])
-    }
-  }
+  return postPerField(item, action, { note: reason.trim() } satisfies Schemas['NoteRequest'])
 }
 
-/** What the last preview was built from: publishing sends the same bytes and settings again. */
-const previews = new Map<string, Schemas['ImportBody']>()
+export function assignReviewItem(item: ReviewItem, assignee: string): Promise<void> {
+  return postPerField(item, 'assign', { assignee_id: assignee } satisfies Schemas['AssignRequest'])
+}
 
 async function toBase64(file: File): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer())
@@ -257,8 +259,20 @@ async function toBase64(file: File): Promise<string> {
   return btoa(binary)
 }
 
-export async function previewImport(input: ImportPreviewInput): Promise<ImportPreview> {
-  const request: Schemas['ImportBody'] = {
+/**
+ * A preview with everything publishing needs: the same bytes, settings and workspace, and one key
+ * so that a retried publish cannot store the file twice.
+ */
+export interface PreparedImport {
+  preview: ImportPreview
+  workspace: string
+  request: Omit<Schemas['PublishBody'], 'preview_digest' | 'idempotency_key'>
+  idempotencyKey: string
+}
+
+export async function previewImport(input: ImportPreviewInput): Promise<PreparedImport> {
+  const workspace = decisionWorkspace.get()
+  const request: PreparedImport['request'] = {
     filename: input.file.name,
     profile: input.profile,
     column_mapping: input.column_mapping,
@@ -268,10 +282,9 @@ export async function previewImport(input: ImportPreviewInput): Promise<ImportPr
     coverage_qualities: input.coverage_qualities ?? null,
     content_base64: await toBase64(input.file),
   }
-  const raw = await post<Schemas['PreviewView']>('/imports/preview', request)
-  previews.set(raw.preview_digest, request)
+  const raw = await post<Schemas['PreviewView']>('/imports/preview', request, workspace)
   const coverage = raw.coverage as { profile: string; as_of: string; qualities: string[] } | null
-  return {
+  const preview: ImportPreview = {
     profile: raw.profile as ImportPreview['profile'],
     filename: raw.filename,
     raw_digest: raw.raw_digest,
@@ -294,20 +307,15 @@ export async function previewImport(input: ImportPreviewInput): Promise<ImportPr
     status: raw.status,
     preview_digest: raw.preview_digest,
   }
+  return { preview, workspace, request, idempotencyKey: crypto.randomUUID() }
 }
 
-export async function publishImport(body: PublishImportBody): Promise<ImportPublishResult> {
-  const request = previews.get(body.preview_digest)
-  if (!request)
-    throw new ApiError(
-      'PREVIEW_EXPIRED',
-      'This preview is no longer available. Preview the file again before publishing.',
-      409,
-    )
-  const raw = await post<Schemas['PublishView']>('/imports/publish', {
-    ...request,
-    preview_digest: body.preview_digest,
-    idempotency_key: body.idempotency_key,
-  } satisfies Schemas['PublishBody'])
+export async function publishImport(prepared: PreparedImport): Promise<ImportPublishResult> {
+  const body: Schemas['PublishBody'] = {
+    ...prepared.request,
+    preview_digest: prepared.preview.preview_digest,
+    idempotency_key: prepared.idempotencyKey,
+  }
+  const raw = await post<Schemas['PublishView']>('/imports/publish', body, prepared.workspace)
   return { artifact_id: raw.artifact_id, facts_created: raw.fact_ids.length }
 }

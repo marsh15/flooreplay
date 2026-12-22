@@ -629,7 +629,7 @@ def test_owner_may_reassign_and_clear_any_item() -> None:
         assert rs.assign(session, ws, item, owner, None).state == "OPEN"
 
 
-def test_entity_binding_refuses_a_foreign_lot_and_a_foreign_order() -> None:
+def test_entity_binding_refuses_a_foreign_lot() -> None:
     owner = new_account()
     with session_scope() as session:
         ws = new_workspace(session)
@@ -639,15 +639,41 @@ def test_entity_binding_refuses_a_foreign_lot_and_a_foreign_order() -> None:
         "ENTITY_MISMATCH", 422,
         lambda: rs_correct_call(ws, item, owner, fact=qc_draft("L8", "60"), value="60"),
     )
+
+
+def test_an_order_item_cannot_be_decided_in_the_queue() -> None:
+    owner = new_account()
     with session_scope() as session:
-        evaluation = make_evaluation(session, ws, Recommendation.NEEDS_REVIEW)
+        ws = new_workspace(session)
+        add_member(session, ws, owner, "owner")
+        item = rs.enqueue_needs_review(session, ws, make_evaluation(session, ws, Recommendation.NEEDS_REVIEW)).id
+    order = FactDraft(kind=FactKind.ORDER_REQUEST, entity_key="order:x", payload={})
+    before = fact_count(ws)
+    expect_code("DECISION_REQUIRED", 422, lambda: rs_correct_call(ws, item, owner, fact=order, value="x"))
+    with session_scope() as session, pytest.raises(ServiceError, match="final decision"):
+        rs.confirm(session, ws, item, owner, note="looks fine")
+    with session_scope() as session, pytest.raises(ServiceError, match="final decision"):
+        rs.reject(session, ws, item, owner, note="not needed")
     with session_scope() as session:
-        eval_item = rs.enqueue_needs_review(session, ws, evaluation).id
-    foreign_order = FactDraft(kind=FactKind.ORDER_REQUEST, entity_key="order:someone-else", payload={})
-    expect_code(
-        "ENTITY_MISMATCH", 422,
-        lambda: rs_correct_call(ws, eval_item, owner, fact=foreign_order, value="x"),
-    )
+        assert rs.get_item(session, ws, item).item.state == "OPEN"
+    assert fact_count(ws) == before
+
+
+def test_an_order_item_closed_by_an_earlier_version_waits_again() -> None:
+    owner = new_account()
+    with session_scope() as session:
+        ws = new_workspace(session)
+        add_member(session, ws, owner, "owner")
+        item = rs.enqueue_needs_review(session, ws, make_evaluation(session, ws, Recommendation.NEEDS_REVIEW)).id
+        session.add(ReviewEvent(
+            workspace_id=ws, id=uid(), item_id=item, kind="REJECTED", actor=owner, note="closed earlier",
+            created_at=datetime(2026, 3, 2, 10, 0, tzinfo=UTC),
+        ))
+    with session_scope() as session:
+        detail = rs.get_item(session, ws, item)
+        assert detail.item.state == "OPEN"
+        assert [event.kind for event in detail.events] == ["REJECTED"]  # the history stays readable
+        assert rs.assign(session, ws, item, owner, owner).state == "ASSIGNED"
 
 
 def rs_correct_call(ws: str, item: str, actor: str, *, fact: FactDraft, value: str) -> None:

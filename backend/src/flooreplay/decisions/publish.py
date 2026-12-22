@@ -70,7 +70,7 @@ def run_preview(
             units=units,
             coverage_qualities=coverage_qualities,
         )
-    except ValueError as exc:
+    except (ValueError, OverflowError) as exc:  # overflow: as_of has no UTC equivalent
         raise ServiceError("INVALID_IMPORT", str(exc), 422) from exc
 
 
@@ -112,7 +112,7 @@ def _result(
         .where(FactRow.workspace_id == workspace_id, FactRow.artifact_id == artifact.id)
         .order_by(FactRow.id)
     ).all()
-    # append_facts stamps its own clock reading after taking the entity locks, so the facts can
+    # append_facts stamps its own clock reading after taking the workspace lock, so the facts can
     # be a few milliseconds later than the artifact row. Snapshots use the facts' stamp.
     stamp = session.scalar(
         select(func.min(FactRow.known_at)).where(

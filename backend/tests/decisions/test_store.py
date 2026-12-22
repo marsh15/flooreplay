@@ -677,26 +677,36 @@ def test_batch_is_all_or_nothing(session: Session, workspace: str) -> None:
     assert service.append_facts(session, [], workspace_id=workspace) == []
 
 
-def test_locks_are_taken_in_ascending_hash_order(workspace: str) -> None:
-    facts_ = [lot_fact("lot:" + uid()) for _ in range(8)]
-    seen: list[int] = []
+def test_a_batch_takes_one_lock_and_a_fixed_number_of_statements(workspace: str) -> None:
+    """A lock or a query per fact exhausted the lock table and the time limit on large imports."""
 
-    def capture(_conn: Any, _cursor: Any, statement: str, parameters: Any, *_: Any) -> None:
-        if "pg_advisory_xact_lock" in statement and "hashtext" not in statement:
-            seen.append(
-                next(iter(parameters.values())) if isinstance(parameters, dict) else parameters[0]
-            )
+    def statements_for(size: int) -> list[str]:
+        seen: list[str] = []
 
-    engine = SessionLocal.kw["bind"]
-    event.listen(engine, "before_cursor_execute", capture)
-    try:
-        with SessionLocal() as db:
-            service.append_facts(db, facts_, workspace_id=workspace, trusted_known_at=T0)
-            db.rollback()
-    finally:
-        event.remove(engine, "before_cursor_execute", capture)
-    assert len(seen) == len(facts_)
-    assert seen == sorted(seen)
+        def capture(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+            seen.append(statement)
+
+        engine = SessionLocal.kw["bind"]
+        event.listen(engine, "before_cursor_execute", capture)
+        try:
+            with SessionLocal() as db:
+                batch = [lot_fact("lot:" + uid()) for _ in range(size)]
+                service.append_facts(db, batch, workspace_id=workspace, trusted_known_at=T0)
+                db.rollback()
+        finally:
+            event.remove(engine, "before_cursor_execute", capture)
+        return seen
+
+    small, large = statements_for(2), statements_for(60)
+    assert len(small) == len(large)
+    assert sum("pg_advisory_xact_lock" in statement for statement in large) == 1
+
+
+def test_a_repeated_id_inside_one_batch_is_refused(session: Session, workspace: str) -> None:
+    fact = lot_fact()
+    with pytest.raises(ServiceError) as caught:
+        service.append_facts(session, [fact, fact], workspace_id=workspace, trusted_known_at=T0)
+    assert caught.value.code == "FACT_ID_TAKEN"
 
 
 def test_opposite_order_batches_do_not_deadlock() -> None:

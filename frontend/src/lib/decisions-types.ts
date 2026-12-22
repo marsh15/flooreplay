@@ -195,9 +195,10 @@ export interface AdoptPolicyBody {
 }
 
 export interface ReviewField {
+  /** The backend review item for this field. */
+  item_id: string
   name: string
   value: unknown
-  evidence: string | null
   span: { start: number; end: number; text: string } | null
   status: string
   failed_checks: string[]
@@ -206,11 +207,7 @@ export interface ReviewField {
 export interface ReviewItem {
   id: string
   kind: 'extraction' | 'decision'
-  note_id?: string
-  note_text?: string
-  fields?: ReviewField[]
-  /** Backend review item id for each flagged field, so one decision can be applied to all. */
-  field_items: Record<string, string>
+  fields: ReviewField[]
   order_id?: string
   created_at: string
   assignee: string | null
@@ -220,13 +217,7 @@ export interface ReviewItemsResponse {
   items: ReviewItem[]
 }
 
-export type ReviewAction = 'confirm' | 'correct' | 'reject'
-
-export interface ResolveReviewItemBody {
-  action: ReviewAction
-  corrected?: Record<string, { value: unknown; evidence: string | null }>
-  reason: string
-}
+export type ReviewAction = 'confirm' | 'reject'
 
 export type ImportProfile =
   | 'erp-fabric-stock'
@@ -279,11 +270,6 @@ export interface ImportPreviewInput {
   as_of: string
   units?: Record<string, string>
   coverage_qualities?: string[]
-}
-
-export interface PublishImportBody {
-  preview_digest: string
-  idempotency_key: string
 }
 
 export interface ImportPublishResult {

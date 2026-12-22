@@ -1,5 +1,5 @@
-import { useMutation } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 
 import { Limits, PageHeader, Section, StatusTag } from '@/components/board'
 import { WorkspacePicker } from '@/components/decisions/WorkspacePicker'
@@ -14,9 +14,15 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { previewImport, publishImport } from '@/lib/decisions'
-import type { ImportPreview, ImportPreviewInput, ImportProfile } from '@/lib/decisions-types'
+import { refreshReplays } from '@/lib/decision-cache'
+import { useDecisionWorkspace } from '@/lib/decision-workspace'
+import type { ImportPreview, ImportProfile } from '@/lib/decisions-types'
 import { ApiError } from '@/lib/http'
 import { formatInstant } from '@/lib/status'
+
+const PREVIEW_ROWS = 100
+/** Any quantity profile can carry its unit in a column instead of one unit for the whole file. */
+const UNIT_FIELD = { key: 'unit', label: 'Unit' }
 
 type MappingField = { key: string; label: string }
 type ProfileConfig = {
@@ -71,7 +77,7 @@ const PROFILES: ProfileConfig[] = [
       { key: 'available_minutes', label: 'Available minutes' },
     ],
     optional: [
-      { key: 'efficiency_pct', label: 'Efficiency percent' },
+      { key: 'efficiency_pct', label: 'Efficiency as a fraction, e.g. 0.62' },
       { key: 'commitment_order_id', label: 'Commitment order ID' },
       { key: 'committed_minutes', label: 'Committed minutes' },
     ],
@@ -158,47 +164,69 @@ function inputAsUtc(value: string) {
   return Number.isNaN(date.getTime()) ? '' : date.toISOString()
 }
 
+function failure(error: Error | null, fallback: string) {
+  if (!error) return ''
+  if (!(error instanceof ApiError)) return fallback
+  return error.code === 'PRIVATE_IMPORT_REQUIRED'
+    ? 'Imports require a private workspace. The public demo cannot save imported evidence.'
+    : error.message
+}
+
 function statusTone(status: ImportPreview['status']) {
   return status === 'READY' ? 'success' : 'danger'
 }
 
 export function DecisionImports() {
   const [profile, setProfile] = useState<ImportProfile>('erp-fabric-stock')
-  const [file, setFile] = useState<File | null>(null)
-  const [headers, setHeaders] = useState<string[]>([])
+  // `headers` is null until the file's first record has been read.
+  const [source, setSource] = useState<{ file: File; headers: string[] | null } | null>(null)
+  const [unreadable, setUnreadable] = useState(false)
   const [mapping, setMapping] = useState<Record<string, string>>({})
   const [asOf, setAsOf] = useState('')
   const [unit, setUnit] = useState('')
   const [coverageQualities, setCoverageQualities] = useState('')
-  const [preview, setPreview] = useState<ImportPreview | null>(null)
-  const [idempotencyKey, setIdempotencyKey] = useState('')
-  const [message, setMessage] = useState('')
-  const generation = useRef(0)
-  const fileReadGeneration = useRef(0)
-  const previewGeneration = useRef(-1)
+  const workspace = useDecisionWorkspace()
+  const client = useQueryClient()
   const previewMutation = useMutation({ mutationFn: previewImport })
-  const publishMutation = useMutation({ mutationFn: publishImport })
+  const publishMutation = useMutation({
+    mutationFn: publishImport,
+    onSuccess: () => refreshReplays(client),
+  })
   const config = PROFILES.find((item) => item.value === profile)!
-  const mappingComplete = config.required.every((field) => mapping[field.key])
-  const needsQuantityUnit = config.unitKeys.length > 0
+  const headers = source?.headers ?? []
+  const optionalFields = config.unitKeys.length ? [...config.optional, UNIT_FIELD] : config.optional
+  const needsUnit = config.unitKeys.length > 0 && !mapping[UNIT_FIELD.key]
+  const ready =
+    source !== null &&
+    inputAsUtc(asOf) !== '' &&
+    config.required.every((field) => mapping[field.key]) &&
+    (!needsUnit || unit !== '')
+  // A preview belongs to the workspace it was made in and cannot be published into another.
+  const prepared = previewMutation.data?.workspace === workspace ? previewMutation.data : undefined
+  const preview = prepared?.preview
+  const published = prepared ? publishMutation.data : undefined
+  const message = unreadable
+    ? 'The CSV file could not be read. Select it again.'
+    : published
+      ? `${published.facts_created} facts published · artifact ${published.artifact_id}`
+      : failure(publishMutation.error, 'Publish failed. You can retry this preview safely.') ||
+        failure(previewMutation.error, 'Import preview failed. Check the file and try again.')
 
+  /** Every edit drops the preview. A request still running is detached, so its answer is ignored. */
   function invalidatePreview() {
-    generation.current += 1
-    setPreview(null)
-    setIdempotencyKey('')
-    setMessage('')
+    previewMutation.reset()
+    publishMutation.reset()
   }
 
-  async function onPreview() {
-    if (!file || !inputAsUtc(asOf) || !mappingComplete || (needsQuantityUnit && !unit)) return
-    const requestGeneration = generation.current
-    setMessage('')
-    const input: ImportPreviewInput = {
-      file,
+  function onPreview() {
+    if (!source || !ready) return
+    publishMutation.reset()
+    previewMutation.mutate({
+      file: source.file,
       profile,
       column_mapping: mapping,
       as_of: inputAsUtc(asOf),
-      ...(needsQuantityUnit
+      ...(needsUnit
         ? { units: Object.fromEntries(config.unitKeys.map((field) => [field, unit])) }
         : {}),
       ...(profile === 'erp-fabric-stock'
@@ -209,74 +237,24 @@ export function DecisionImports() {
               .filter(Boolean),
           }
         : {}),
-    }
-    try {
-      const result = await previewMutation.mutateAsync(input)
-      if (generation.current !== requestGeneration) return
-      setPreview(result)
-      previewGeneration.current = requestGeneration
-      setIdempotencyKey(crypto.randomUUID())
-    } catch (error) {
-      if (generation.current !== requestGeneration) return
-      setMessage(
-        error instanceof ApiError && error.code === 'PRIVATE_IMPORT_REQUIRED'
-          ? 'Imports require a private workspace. The public demo cannot save imported evidence.'
-          : error instanceof ApiError
-            ? error.message
-            : 'Import preview failed. Check the file and try again.',
-      )
-    }
+    })
   }
 
-  async function onPublish() {
-    if (!preview || preview.status !== 'READY' || !idempotencyKey) return
-    setMessage('')
-    const publishingPreview = preview.preview_digest
-    const publishingKey = idempotencyKey
-    const publishingGeneration = previewGeneration.current
-    try {
-      const result = await publishMutation.mutateAsync({
-        preview_digest: publishingPreview,
-        idempotency_key: publishingKey,
-      })
-      if (
-        generation.current !== publishingGeneration ||
-        preview?.preview_digest !== publishingPreview
-      )
-        return
-      setMessage(`${result.facts_created} facts published · artifact ${result.artifact_id}`)
-    } catch (error) {
-      if (
-        generation.current !== publishingGeneration ||
-        preview?.preview_digest !== publishingPreview
-      )
-        return
-      setMessage(
-        error instanceof ApiError
-          ? error.message
-          : 'Publish failed. You can retry this preview safely.',
-      )
-    }
-  }
-
-  function onFileChange(selected: File | null) {
-    const fileGeneration = ++fileReadGeneration.current
+  async function onFileChange(file: File | null) {
     invalidatePreview()
-    setFile(selected)
-    setHeaders([])
+    setSource(file && { file, headers: null })
+    setUnreadable(false)
     setMapping({})
-    if (selected) {
-      void selected
-        .text()
-        .then((text) => {
-          if (fileReadGeneration.current === fileGeneration) {
-            setHeaders(firstCsvRecord(text).filter((header) => header.length > 0))
-          }
-        })
-        .catch(() => {
-          if (fileReadGeneration.current === fileGeneration)
-            setMessage('The CSV file could not be read. Select it again.')
-        })
+    if (!file) return
+    try {
+      const headers = firstCsvRecord(await file.text()).filter((header) => header.length > 0)
+      setSource((current) => (current?.file === file ? { file, headers } : current))
+    } catch {
+      setSource((current) => {
+        if (current?.file !== file) return current
+        setUnreadable(true)
+        return null
+      })
     }
   }
 
@@ -322,7 +300,7 @@ export function DecisionImports() {
               className="cursor-pointer py-1.5 file:mr-3 file:cursor-pointer file:rounded-sm file:bg-secondary file:px-3 file:font-semibold file:text-foreground hover:file:bg-muted"
               accept=".csv,text/csv"
               disabled={publishing}
-              onChange={(event) => onFileChange(event.currentTarget.files?.[0] ?? null)}
+              onChange={(event) => void onFileChange(event.currentTarget.files?.[0] ?? null)}
             />
           </label>
           <label className="space-y-1 text-sm font-medium">
@@ -337,7 +315,7 @@ export function DecisionImports() {
               }}
             />
           </label>
-          {needsQuantityUnit ? (
+          {needsUnit ? (
             <label className="space-y-1 text-sm font-medium">
               Quantity unit
               <select
@@ -378,7 +356,7 @@ export function DecisionImports() {
             Choose a source column for each required field. Columns are never guessed.
           </p>
           <div className="mt-1 grid gap-x-4 md:grid-cols-2">
-            {[...config.required, ...config.optional].map((field) => (
+            {[...config.required, ...optionalFields].map((field) => (
               <label key={field.key} className="mt-3 block space-y-1 text-sm font-medium">
                 {field.label} column{' '}
                 {config.required.some((required) => required.key === field.key)
@@ -418,27 +396,15 @@ export function DecisionImports() {
           </div>
         </div>
         <div className="mt-5 flex flex-wrap gap-2">
-          <Button
-            onClick={() => void onPreview()}
-            disabled={
-              publishing ||
-              !file ||
-              !inputAsUtc(asOf) ||
-              !mappingComplete ||
-              (needsQuantityUnit && !unit) ||
-              previewMutation.isPending
-            }
-          >
+          <Button onClick={onPreview} disabled={publishing || !ready || previewMutation.isPending}>
             {previewMutation.isPending ? 'Previewing…' : 'Preview import'}
           </Button>
           <Button
             variant="secondary"
-            onClick={() => void onPublish()}
-            disabled={
-              !preview || preview.status !== 'READY' || !idempotencyKey || publishMutation.isPending
-            }
+            onClick={() => prepared && publishMutation.mutate(prepared)}
+            disabled={preview?.status !== 'READY' || publishing || published !== undefined}
           >
-            {publishMutation.isPending ? 'Publishing…' : 'Publish import'}
+            {publishing ? 'Publishing…' : 'Publish import'}
           </Button>
         </div>
       </Section>
@@ -456,10 +422,21 @@ export function DecisionImports() {
             <StatusTag tone={statusTone(preview.status)}>{preview.status}</StatusTag>
             <span className="font-mono text-xs">Digest {preview.preview_digest}</span>
           </div>
+          {[
+            ['problems', preview.problems.length] as const,
+            ['facts', preview.facts.length] as const,
+            ['notes', preview.notes.length] as const,
+          ].map(([name, count]) =>
+            count > PREVIEW_ROWS ? (
+              <p key={name} className="text-sm text-muted-foreground">
+                Showing the first {PREVIEW_ROWS} of {count} {name}.
+              </p>
+            ) : null,
+          )}
           {preview.problems.length ? (
             <Limits tone="danger">
               <ul className="list-disc space-y-1 pl-5">
-                {preview.problems.map((problem, index) => (
+                {preview.problems.slice(0, PREVIEW_ROWS).map((problem, index) => (
                   <li key={`${problem.row}:${problem.field}:${index}`}>
                     Row {problem.row} · {problem.field}: {problem.message}
                   </li>
@@ -478,7 +455,7 @@ export function DecisionImports() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {preview.facts.map((fact) => (
+                {preview.facts.slice(0, PREVIEW_ROWS).map((fact) => (
                   <TableRow key={fact.id}>
                     <TableCell className="font-mono text-xs">{fact.entity_key}</TableCell>
                     <TableCell>{fact.kind}</TableCell>
@@ -493,7 +470,7 @@ export function DecisionImports() {
           ) : null}
           {preview.notes.length ? (
             <ul className="space-y-2">
-              {preview.notes.map((note) => (
+              {preview.notes.slice(0, PREVIEW_ROWS).map((note) => (
                 <li key={note.note_id} className="rounded-sm border border-border p-3 text-sm">
                   {note.text}
                 </li>

@@ -1311,6 +1311,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/decisions/resolutions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Conflict
+         * @description State how much of a lot is usable despite a QC claim, as a new reviewed fact.
+         */
+        post: operations["resolve_conflict_api_v1_decisions_resolutions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/decisions/review-items": {
         parameters: {
             query?: never;
@@ -2805,6 +2825,49 @@ export interface components {
             recommendation: components["schemas"]["RecommendationView"];
             /** Decision Digest */
             decision_digest: string;
+        };
+        /** ResolutionView */
+        ResolutionView: {
+            /** Fact Id */
+            fact_id: string;
+            /** Entity Key */
+            entity_key: string;
+            usable_qty: components["schemas"]["Quantity"];
+            /** Reviewer */
+            reviewer: string;
+            /**
+             * Known At
+             * Format: date-time
+             */
+            known_at: string;
+            /**
+             * Usable From
+             * Format: date-time
+             * @description First cutoff at which a replay with this answer can be saved
+             */
+            usable_from: string;
+        };
+        /** ResolveRequest */
+        ResolveRequest: {
+            /** Rule Id */
+            rule_id: string;
+            /**
+             * Left Fact Id
+             * @description The lot fact named by the conflict
+             */
+            left_fact_id: string;
+            /**
+             * Right Fact Id
+             * @description The QC fact named by the conflict
+             */
+            right_fact_id: string;
+            /**
+             * Usable Qty
+             * @description Usable quantity of the lot considering only this claim, in the lot's own unit
+             */
+            usable_qty: number | string;
+            /** Reason */
+            reason: string;
         };
         /** ReviewCheckRequest */
         ReviewCheckRequest: {
@@ -5697,6 +5760,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublishView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_conflict_api_v1_decisions_resolutions_post: {
+        parameters: {
+            query: {
+                /** @description Workspace the caller belongs to */
+                workspace_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolutionView"];
                 };
             };
             /** @description Validation Error */

@@ -19,6 +19,7 @@ services:
     environment:
       FLOORREPLAY_DATABASE_URL: postgresql+psycopg://flooreplay:${FLOORREPLAY_DB_PASSWORD:-local-compose-only}@db:5432/flooreplay
       FLOORREPLAY_MODE: public
+      FLOORREPLAY_CLIENT_IP_HEADER: X-Real-IP
       FLOORREPLAY_BUILD_ID: ${FLOORREPLAY_BUILD_ID:-local-compose}
       FLOORREPLAY_OPENAI_API_KEY: ${FLOORREPLAY_OPENAI_API_KEY:-}
       FLOORREPLAY_ANTHROPIC_API_KEY: ${FLOORREPLAY_ANTHROPIC_API_KEY:-}

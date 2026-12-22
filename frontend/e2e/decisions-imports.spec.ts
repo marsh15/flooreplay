@@ -359,3 +359,73 @@ test('an unreadable CSV explains the failure and a replacement file can still lo
   await expect(page.getByLabel('Lot ID column', { exact: true }).locator('option')).toHaveCount(6)
   await expect(page.getByText('The CSV file could not be read. Select it again.')).toHaveCount(0)
 })
+
+test('a mapped unit column replaces the single unit for the file', async ({ page }) => {
+  let body: Record<string, unknown> = {}
+  await page.route('**/api/v1/**', (route) => {
+    if (new URL(route.request().url()).pathname.endsWith('/imports/preview')) {
+      body = route.request().postDataJSON()
+      return route.fulfill({ json: fixture.ready_preview })
+    }
+    return route.fulfill({ status: 404, json: { detail: 'Unexpected imports request' } })
+  })
+  await page.goto('/imports')
+  await fillErpForm(page, 'lot_id,fabric_quality,colour,qty,uom\nL-1,SJ180,NAVY,40,kg\n', 'qty')
+  await page.getByLabel('Unit column', { exact: true }).selectOption('uom')
+  await expect(page.getByLabel('Quantity unit')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Preview import' }).click()
+  await expect(page.getByText('READY', { exact: true })).toBeVisible()
+  expect((body.column_mapping as Record<string, string>).unit).toBe('uom')
+  expect(body.units).toEqual({})
+})
+
+test('a preview made in one workspace cannot be published into another', async ({ page }) => {
+  const published: (string | null)[] = []
+  await page.route('**/api/v1/**', (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/auth/login'))
+      return route.fulfill({
+        json: {
+          token: 'synthetic-owner',
+          user: { id: 'owner', username: 'owner', display_name: 'Owner', role: 'owner' },
+        },
+      })
+    if (url.pathname.endsWith('/workspaces'))
+      return route.fulfill({
+        json: {
+          items: ['ws-a', 'ws-b'].map((id) => ({
+            id,
+            name: id,
+            visibility: 'private',
+            role: 'owner',
+          })),
+        },
+      })
+    if (url.pathname.endsWith('/imports/preview'))
+      return route.fulfill({ json: fixture.ready_preview })
+    if (url.pathname.endsWith('/imports/publish')) {
+      published.push(url.searchParams.get('workspace_id'))
+      return route.fulfill({ json: fixture.published })
+    }
+    return route.fulfill({ status: 404, json: { detail: 'Unexpected imports request' } })
+  })
+  await page.goto('/imports')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByLabel('Username').fill('owner')
+  await page.getByLabel('Password').fill('synthetic-password')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByLabel('Workspace').selectOption('ws-a')
+  await fillErpForm(page)
+  await page.getByRole('button', { name: 'Preview import' }).click()
+  const publish = page.getByRole('button', { name: 'Publish import' })
+  await expect(publish).toBeEnabled()
+
+  await page.getByLabel('Workspace').selectOption('ws-b')
+  await expect(publish).toBeDisabled()
+  await expect(page.getByText('READY', { exact: true })).toHaveCount(0)
+  // The file and mapping are kept, so the person only previews again.
+  await page.getByRole('button', { name: 'Preview import' }).click()
+  await publish.click()
+  await expect(page.getByText('1 facts published')).toBeVisible()
+  expect(published).toEqual(['ws-b'])
+})
