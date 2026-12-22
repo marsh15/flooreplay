@@ -31,6 +31,7 @@ Set these API environment variables:
 | `FLOORREPLAY_ANTHROPIC_API_KEY` | Optional. An Anthropic key for note extraction in the order-decisions backend, entered as a secret. Leave it empty and extraction stays off; the web app does not call it either way |
 | `FLOORREPLAY_CORS_ORIGINS` | Initially `[]`; replace with your exact Vercel origin in step 4 |
 | `FLOORREPLAY_MODE` | `public` (already in the Blueprint) |
+| `FLOORREPLAY_CLIENT_IP_HEADER` | `CF-Connecting-IP` (already in the Blueprint). Sign-in and replay limits count per visitor address. Without it, every visitor shares the proxy's address, so ten failed sign-ins by anyone block everyone for 15 minutes. Use this only while Cloudflare is in front of the API, as it is on Render; a header that a client can set itself would let it avoid the limits |
 
 Keep the model settings from the Blueprint. Select the deployment branch in Render. Wait until `https://YOUR-API.onrender.com/api/v1/health/ready` returns `{"status":"ready"}`. The readiness check includes the database migration. A free Render service can sleep; its first request may take longer. Choose an always-running service if cold starts are unsuitable.
 

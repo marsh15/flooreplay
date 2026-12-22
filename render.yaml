@@ -17,6 +17,9 @@ services:
         value: '3.12.10'
       - key: FLOORREPLAY_MODE
         value: public
+      # Render's edge is Cloudflare, which overwrites this header with the visitor's address.
+      - key: FLOORREPLAY_CLIENT_IP_HEADER
+        value: CF-Connecting-IP
       - key: FLOORREPLAY_DATABASE_URL
         sync: false
       - key: FLOORREPLAY_OPENAI_API_KEY

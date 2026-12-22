@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import time
 from collections import deque
+from ipaddress import IPv6Address, ip_address, ip_network
 from threading import Lock
 
 from fastapi import Request
@@ -53,7 +54,23 @@ class SlidingWindowLimiter:
 
 
 def client_key(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    """The visitor's address: the configured proxy header when valid, else the socket peer.
+
+    One IPv6 customer controls a whole /64, so those addresses share one identity.
+    """
+    peer = request.client.host if request.client else "unknown"
+    values = request.headers.getlist(settings.client_ip_header) if settings.client_ip_header else []
+    if len(values) != 1:
+        return peer
+    try:
+        address = ip_address(values[0].strip())
+    except ValueError:
+        return peer
+    if isinstance(address, IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        return str(ip_network((int(address), 64), strict=False))
+    return str(address)
 
 
 def make_execution_limiter() -> SlidingWindowLimiter:
@@ -68,8 +85,7 @@ def enforce(limiter: SlidingWindowLimiter, request: Request) -> None:
     if not allowed:
         raise ServiceError(
             "RATE_LIMITED",
-            "The public demo limits replay executions per client. "
-            "The latest saved report for this selection remains available.",
+            "Too many requests from this connection. Try again shortly.",
             429,
             retry_after=retry_after,
         )

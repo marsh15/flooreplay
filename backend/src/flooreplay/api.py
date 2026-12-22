@@ -84,7 +84,7 @@ from .parsing import (
     get_parser,
     resolve_draft,
 )
-from .ratelimit import enforce, make_execution_limiter
+from .ratelimit import client_key, enforce, make_execution_limiter
 from .retrieval import hybrid_search
 from .schema_head import SCHEMA_HEAD
 from .semantic_review import assess_run, publish_review, review_packet, review_report
@@ -450,7 +450,7 @@ def create_app(mode: str | None = None) -> FastAPI:
 
     @app.post("/api/v1/auth/login")
     def login(body: LoginRequest, request: Request) -> dict[str, Any]:
-        return sign_in(body.username, body.password, request.client.host if request.client else "unknown")
+        return sign_in(body.username, body.password, client_key(request))
 
     @app.get("/api/v1/auth/me")
     def identity(user: Annotated[Account, Depends(require_reviewer)]) -> dict[str, str]:
