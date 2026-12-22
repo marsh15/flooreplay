@@ -21,11 +21,21 @@ export function formatInstant(iso: string): string {
   }).format(date)
 }
 
-export function formatClock(iso: string): string {
+/** A UTC instant as the API writes it, e.g. a cutoff carried in a link. */
+export function isUtcIso(value: string | null): value is string {
+  return Boolean(
+    value &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) &&
+    Number.isFinite(Date.parse(value)),
+  )
+}
+
+export function formatClock(iso: string, seconds = false): string {
   return new Intl.DateTimeFormat('en-IN', {
     timeZone: FACTORY_TZ,
     hour: '2-digit',
     minute: '2-digit',
+    second: seconds ? '2-digit' : undefined,
     hour12: false,
   }).format(new Date(iso))
 }

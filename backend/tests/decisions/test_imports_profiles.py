@@ -87,3 +87,69 @@ def test_order_colour_must_be_text_instead_of_coercing_other_json_values(colour_
     assert result.status == "BLOCKED"
     assert result.facts == ()
     assert any(problem.row == 2 and problem.field == "colours" for problem in result.problems)
+
+
+def _preview(profile_case, raw, **kwargs):
+    filename, profile, mapping = CASES[profile_case]
+    coverage = {"coverage_qualities": ["SJ180", "SJ200"]} if profile == "erp-fabric-stock" else {}
+    return preview_import(raw, filename=filename, profile=profile, column_mapping=mapping, as_of=AS_OF, **{**coverage, **kwargs})
+
+
+ERP_HEADER = b"lot_id,qty,unit,quality,colour,allocation_order_id,allocation_qty\n"
+
+
+@pytest.mark.parametrize("case", range(len(CASES)))
+def test_a_file_without_data_rows_is_blocked(case):
+    header = (SAMPLES / CASES[case][0]).read_bytes().splitlines(keepends=True)[0]
+    result = _preview(case, header)
+    assert result.status == "BLOCKED"
+    assert [problem.code for problem in result.problems] == ["no_rows"]
+
+
+def test_rows_that_contradict_each_other_are_blocked_and_repeats_are_not():
+    contradiction = _preview(0, ERP_HEADER + b"L-1,10,kg,SJ180,NAVY,,\nL-1,20,kg,SJ180,NAVY,,\n")
+    assert contradiction.status == "BLOCKED"
+    (problem,) = contradiction.problems
+    assert (problem.row, problem.code) == (3, "contradictory_rows")
+    assert "row 2" in problem.message and "lot:L-1" in problem.message
+    repeated = _preview(0, ERP_HEADER + b"L-1,10,kg,SJ180,NAVY,PO-1,2\nL-1,10,kg,SJ180,NAVY,PO-2,3\n")
+    assert repeated.status == "READY", repeated.problems
+
+
+def test_two_different_qc_results_for_one_lot_are_separate_events():
+    raw = (
+        b"ref,qty,unit,quality,colour,eta,supplier,qc_issue,qc_qty,lot_id\n"
+        b"S-1,900,kg,SJ180,NAVY,2026-10-25,Supplier A,shade_fail,10,L-1\n"
+        b"S-2,900,kg,SJ180,NAVY,2026-10-25,Supplier A,shade_fail,20,L-1\n"
+    )
+    result = _preview(3, raw)
+    assert result.status == "READY", result.problems
+
+
+@pytest.mark.parametrize(("text", "status"), [("65", "BLOCKED"), ("1.01", "BLOCKED"), ("0", "BLOCKED"), ("1", "READY"), ("0.65", "READY")])
+def test_efficiency_must_be_a_fraction(text, status):
+    raw = f"line_id,date,available_minutes,unit,efficiency_pct,commitment_order_id,committed_minutes\nL1,2026-10-21,24000,minutes,{text},,\n".encode()
+    result = _preview(2, raw)
+    assert result.status == status
+    if status == "BLOCKED":
+        assert [problem.code for problem in result.problems] == ["efficiency_not_a_fraction"]
+
+
+def test_stock_that_covers_no_quality_is_blocked():
+    result = _preview(0, ERP_HEADER + b"L-1,10,kg,SJ180,NAVY,,\n", coverage_qualities=[])
+    assert [problem.code for problem in result.problems] == ["coverage_required"]
+
+
+@pytest.mark.parametrize("qualities", [[""], ["SJ180", " SJ200"], ["SJ180 "]])
+def test_blank_or_padded_coverage_is_blocked(qualities):
+    result = _preview(0, ERP_HEADER + b"L-1,10,kg,SJ180,NAVY,,\n", coverage_qualities=qualities)
+    assert [problem.code for problem in result.problems] == ["invalid_coverage_quality"]
+
+
+@pytest.mark.parametrize("depth", [5_000, 60_000])
+def test_deeply_nested_json_is_a_row_problem(depth):
+    row = f"PO-1,Buyer,ST-1,{'[' * depth}{']' * depth},2026-11-20,1000,true,SJ180,0.2,kg,10,[]\n"
+    header = (SAMPLES / CASES[4][0]).read_bytes().splitlines(keepends=True)[0]
+    result = _preview(4, header + row.encode())
+    assert result.status == "BLOCKED"
+    assert [problem.row for problem in result.problems] == [2]

@@ -1,12 +1,13 @@
 """Effectful fact store: appends facts and loads them back as pure `Fact` objects.
 
 All decisions about validity, visibility and digests stay in the pure modules
-(`facts`, `snapshot`). This layer only adds what needs a database: per-entity locks,
-the full correction graph at write time, and the database clock.
+(`facts`, `snapshot`). This layer only adds what needs a database: one write lock per
+workspace, the full correction graph at write time, and the database clock.
 """
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 
@@ -66,8 +67,7 @@ Anything that stores an evaluation must also check the workspace's knowledge loc
 write can stay uncommitted past this horizon.
 """
 
-LOCK_NAMESPACE = "decision-facts:"
-# The two-integer advisory key space is separate from the entity and suite locks.
+# The two-integer advisory key space is separate from the suite and import-key locks.
 KNOWLEDGE_LOCK_NAMESPACE = 0x46524443
 
 
@@ -77,7 +77,11 @@ def db_now(session: Session) -> datetime:
 
 
 def lock_knowledge_write(session: Session, workspace_id: str) -> None:
-    """Acquire before stamping any facts or stock coverage, and hold through commit."""
+    """Acquire before stamping any facts or stock coverage, and hold through commit.
+
+    This one lock serialises every fact write in a workspace, so stamps follow lock order and
+    a check of existing facts stays true until commit. No per-entity lock is needed.
+    """
     session.execute(select(func.pg_advisory_xact_lock(
         KNOWLEDGE_LOCK_NAMESPACE, func.hashtext(workspace_id)
     )))
@@ -114,14 +118,6 @@ def _row_to_fact(row: FactRow) -> Fact:
     )
 
 
-def _take_locks(session: Session, workspace_id: str, facts: Sequence[Fact]) -> None:
-    """Lock every touched entity, in ascending hash order, so batches cannot deadlock."""
-    keys = {f"{LOCK_NAMESPACE}{workspace_id}:{f.kind.value}:{f.entity_key}" for f in facts}
-    hashes: list[int] = sorted({session.scalar(select(func.hashtext(key))) or 0 for key in keys})
-    for value in hashes:
-        session.execute(select(func.pg_advisory_xact_lock(value)))
-
-
 def _lock_suite(session: Session, workspace_id: str) -> None:
     """Serialise suite changes, regression runs and adoptions within one workspace."""
     key = f"decision-suite:{workspace_id}"
@@ -135,7 +131,7 @@ def _check_nul(fact: Fact) -> None:
 
 
 def _require_read_committed(session: Session) -> None:
-    # The entity lock plus a fresh read of the entity's facts is only sound when each
+    # The workspace lock plus a fresh read of the stored facts is only sound when each
     # statement sees everything committed before it. Stronger isolation would hide rows.
     level: str | None = session.scalar(text("SHOW transaction_isolation"))
     if level != "read committed":
@@ -189,15 +185,16 @@ def append_facts(
 ) -> list[FactRow]:
     """Validate and append facts as one all-or-nothing batch; never modifies an existing row.
 
-    Every touched entity is locked first, in a global order, then one `known_at` is stamped
-    from the database clock for the whole batch. Corrections must therefore go in a later call
-    than the fact they replace (they need a strictly later `known_at`).
+    The workspace's knowledge lock is taken first, then one `known_at` is stamped from the
+    database clock for the whole batch. Corrections must therefore go in a later call than the
+    fact they replace (they need a strictly later `known_at`). The checks and the insert are
+    set-based, so the number of statements does not grow with every fact in a large import.
 
     Only seed and CLI code may pass `trusted_known_at` to author `known_at` (the frozen cases
     need that). It is refused whenever a workspace scope is active, i.e. on any HTTP path.
     Either way `valid_from <= known_at` (no backdating), a referenced artifact must be in the
-    same workspace, and the full correction graph of each entity (existing facts plus the new
-    one) must still validate.
+    same workspace, and the full correction graph of each corrected entity (existing facts plus
+    the new ones) must still validate.
     """
     if not facts:
         return []
@@ -213,13 +210,21 @@ def append_facts(
     try:
         _require_read_committed(session)
         lock_knowledge_write(session, workspace_id)
-        _take_locks(session, workspace_id, facts)
-        now = db_now(session)  # after the locks: stamps follow lock order, not arrival order
-        with session.begin_nested():  # all or nothing, without poisoning the caller's session
-            return [
-                _append_one(session, fact, workspace_id, _stamp(fact, now, trusted_known_at))
-                for fact in facts
-            ]
+        now = db_now(session)  # after the lock: stamps follow lock order, not arrival order
+        stamped = [_stamped(fact, _stamp(fact, now, trusted_known_at)) for fact in facts]
+        _check_ids_free(session, workspace_id, stamped)
+        _check_artifacts(session, workspace_id, stamped)
+        _check_corrections(session, workspace_id, stamped)
+        rows = [_fact_row(workspace_id, fact) for fact in stamped]
+        try:
+            with session.begin_nested():  # all or nothing, without poisoning the caller's session
+                session.add_all(rows)
+                session.flush()
+        except IntegrityError as exc:
+            raise ServiceError(
+                "FACT_REJECTED", "fact violates a stored-data constraint", 409
+            ) from exc
+        return rows
     except DBAPIError as exc:
         translated = translate_db_error(exc)
         if translated is None:
@@ -227,78 +232,99 @@ def append_facts(
         raise translated from exc
 
 
-def _append_one(session: Session, fact: Fact, workspace_id: str, known_at: datetime) -> FactRow:
-    fact = fact.model_copy(update={"known_at": known_at})
+def _stamped(fact: Fact, known_at: datetime) -> Fact:
+    """The canonical fact as it will be stored, judged at the `known_at` it will carry."""
     if fact.valid_from > known_at:
         raise ServiceError(
             "BACKDATED",
             f"valid_from {fact.valid_from.isoformat()} is after known_at {known_at.isoformat()}",
             422,
         )
-    try:  # after stamping, so the pure rules judge the known_at that will be stored
-        fact = fact_rules.validate_fact(fact)
+    try:
+        return fact_rules.validate_fact(fact.model_copy(update={"known_at": known_at}))
     except fact_rules.FactValidationError as exc:
         raise ServiceError("FACT_INVALID", str(exc), 422) from exc
 
-    if session.scalar(
-        select(FactRow.id).where(FactRow.workspace_id == workspace_id, FactRow.id == fact.id)
-    ):
-        raise ServiceError("FACT_ID_TAKEN", f"fact {fact.id} already exists", 409)
-    if fact.artifact_id is not None and not session.scalar(
-        select(DecisionSourceArtifact.id).where(
-            DecisionSourceArtifact.workspace_id == workspace_id,
-            DecisionSourceArtifact.id == fact.artifact_id,
-        )
-    ):
-        raise ServiceError(
-            "ARTIFACT_UNKNOWN", f"artifact {fact.artifact_id} not found in this workspace", 422
-        )
 
-    entity_rows = session.scalars(
-        select(FactRow).where(
-            FactRow.workspace_id == workspace_id,
-            FactRow.kind == fact.kind.value,
-            FactRow.entity_key == fact.entity_key,
-        )
-    ).all()
-    graph = [_row_to_fact(row) for row in entity_rows]
-    if fact.supersedes_id is not None and all(f.id != fact.supersedes_id for f in graph):
-        # Pull the target in even if it is another kind or entity, so the pure check can
-        # name the real problem (kind or entity mismatch) instead of "unknown target".
-        target = session.scalar(
-            select(FactRow).where(
-                FactRow.workspace_id == workspace_id, FactRow.id == fact.supersedes_id
+_LOOKUP_CHUNK = 5_000  # PostgreSQL accepts at most 65,535 bound parameters in one statement
+
+
+def _chunks(values: Collection[str]) -> Iterator[list[str]]:
+    ordered = sorted(values)
+    for start in range(0, len(ordered), _LOOKUP_CHUNK):
+        yield ordered[start : start + _LOOKUP_CHUNK]
+
+
+def _check_ids_free(session: Session, workspace_id: str, facts: Sequence[Fact]) -> None:
+    counts = Counter(fact.id for fact in facts)
+    taken = [fact_id for fact_id, count in counts.items() if count > 1]
+    for chunk in _chunks(counts):
+        taken.extend(session.scalars(
+            select(FactRow.id).where(FactRow.workspace_id == workspace_id, FactRow.id.in_(chunk))
+        ))
+    if taken:
+        raise ServiceError("FACT_ID_TAKEN", f"fact {min(taken)} already exists", 409)
+
+
+def _check_artifacts(session: Session, workspace_id: str, facts: Sequence[Fact]) -> None:
+    missing = {fact.artifact_id for fact in facts if fact.artifact_id is not None}
+    for chunk in _chunks(missing):
+        missing -= set(session.scalars(
+            select(DecisionSourceArtifact.id).where(
+                DecisionSourceArtifact.workspace_id == workspace_id, DecisionSourceArtifact.id.in_(chunk)
             )
+        ))
+    if missing:
+        raise ServiceError(
+            "ARTIFACT_UNKNOWN", f"artifact {min(missing)} not found in this workspace", 422
         )
-        if target is not None:
-            graph.append(_row_to_fact(target))
-    try:
-        fact_rules.validate_corrections([*graph, fact])
-    except fact_rules.CorrectionError as exc:
-        raise ServiceError("CORRECTION_INVALID", f"{exc.code.value}: {exc}", 422) from exc
 
-    dumped = fact.model_dump(mode="json")
-    row = FactRow(
+
+def _check_corrections(session: Session, workspace_id: str, facts: Sequence[Fact]) -> None:
+    """Validate each corrected entity's graph. A fact that replaces nothing cannot break one."""
+    batch: dict[tuple[FactKind, str], list[Fact]] = defaultdict(list)
+    for fact in facts:
+        batch[(fact.kind, fact.entity_key)].append(fact)
+    for (kind, entity_key), added in batch.items():
+        targets = {fact.supersedes_id for fact in added if fact.supersedes_id is not None}
+        if not targets:
+            continue
+        graph = load_facts(session, workspace_id, kinds=[kind], entity_keys=[entity_key])
+        # Pull a target in even if it is another kind or entity, so the pure check can name
+        # the real problem (kind or entity mismatch) instead of "unknown target".
+        elsewhere = targets - {fact.id for fact in [*graph, *added]}
+        for chunk in _chunks(elsewhere):
+            graph.extend(_row_to_fact(row) for row in session.scalars(
+                select(FactRow).where(FactRow.workspace_id == workspace_id, FactRow.id.in_(chunk))
+            ))
+        try:
+            fact_rules.validate_corrections([*graph, *added])
+        except fact_rules.CorrectionError as exc:
+            raise ServiceError("CORRECTION_INVALID", f"{exc.code.value}: {exc}", 422) from exc
+
+
+def _fact_row(workspace_id: str, fact: Fact) -> FactRow:
+    return FactRow(
         id=fact.id,
         workspace_id=workspace_id,
         kind=fact.kind.value,
         entity_key=fact.entity_key,
-        payload=dumped["payload"],
+        payload=fact.model_dump(mode="json")["payload"],
         valid_from=fact.valid_from,
         valid_to=fact.valid_to,
-        known_at=known_at,
+        known_at=fact.known_at,
         supersedes_id=fact.supersedes_id,
         source=fact.source.value,
         artifact_id=fact.artifact_id,
         semantic_digest=fact_rules.semantic_digest(fact),
     )
-    try:
-        with session.begin_nested():
-            session.add(row)
-            session.flush()
-    except IntegrityError as exc:
-        raise ServiceError("FACT_REJECTED", "fact violates a stored-data constraint", 409) from exc
-    return row
+
+
+def facts_by_id(session: Session, workspace_id: str, fact_ids: Collection[str]) -> dict[str, Fact]:
+    rows = session.scalars(
+        select(FactRow).where(FactRow.workspace_id == workspace_id, FactRow.id.in_(fact_ids))
+    )
+    return {row.id: _row_to_fact(row) for row in rows}
 
 
 def load_facts(

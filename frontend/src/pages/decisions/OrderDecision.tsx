@@ -7,22 +7,16 @@ import { FactDrawer } from '@/components/decisions/FactDrawer'
 import { FreshnessBadge } from '@/components/decisions/FreshnessBadge'
 import { GateBanner } from '@/components/decisions/GateBanner'
 import { RecordDecisionForm } from '@/components/decisions/RecordDecisionForm'
+import { ResolveConflict, lotConflicts } from '@/components/decisions/ResolveConflict'
 import { Ledger, LedgerCell, PageHeader, Section, StatusTag } from '@/components/board'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { refreshReplays } from '@/lib/decision-cache'
 import { DEMO_WORKSPACE, useDecisionWorkspace } from '@/lib/decision-workspace'
 import { getOrderDecision, recordDecision } from '@/lib/decisions'
 import { ApiError } from '@/lib/http'
-import { formatInstant } from '@/lib/status'
+import { formatInstant, isUtcIso } from '@/lib/status'
 import type { Condition, DecisionView, Outcome, RecordDecisionBody } from '@/lib/decisions-types'
-
-function isUtcIso(value: string | null): value is string {
-  return Boolean(
-    value &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) &&
-    Number.isFinite(Date.parse(value)),
-  )
-}
 
 const OUTCOME_LABEL: Record<Outcome, string> = {
   ACCEPT: 'Accept',
@@ -146,6 +140,7 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
           setLastSaved({ digest: body.decision_digest, id: saved.id })
           setSearchParams(pinned, { replace: true })
           void queryClient.invalidateQueries({ queryKey: replayKey })
+          void queryClient.invalidateQueries({ queryKey: ['decisions', 'review-items'] })
           void queryClient.invalidateQueries({
             queryKey: ['decision-orders', user?.id ?? 'public', epoch, workspace],
           })
@@ -176,6 +171,9 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
   const passed = view.constraints.filter((item) => item.status === 'PASS').length
   const failed = view.constraints.filter((item) => item.status === 'FAIL').length
   const unevaluated = view.constraints.length - passed - failed
+  // Settling a conflict adds new evidence, so it is offered on the latest replay only.
+  const conflicts = canRecord ? lotConflicts(view) : []
+  const latest = !cutoff && !evaluation
   const otherSaved =
     view.saved_evaluations?.filter((item) => item.evaluation_id !== view.evaluation_id) ?? []
   return (
@@ -288,6 +286,22 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
         detail="Every finding includes its rule and supporting fact IDs."
       >
         <GateBanner gate={view.gate} onOpenFact={setFactId} />
+        {latest &&
+          conflicts.map((conflict) => (
+            <ResolveConflict
+              key={`${conflict.ruleId}:${conflict.lot.id}:${conflict.claim.id}`}
+              conflict={conflict}
+              onReplay={() => void refreshReplays(queryClient)}
+            />
+          ))}
+        {!latest && conflicts.some((conflict) => !conflict.resolved) && (
+          <Alert variant="info">
+            <Link className="font-semibold underline underline-offset-2" to={{ search: '' }}>
+              Replay the latest evidence
+            </Link>{' '}
+            to resolve this conflict.
+          </Alert>
+        )}
         {view.constraints.some((result) => result.pending_review_fact_ids.length > 0) && (
           <Alert variant="limit">
             <p>Some evidence affecting this decision needs a human review.</p>

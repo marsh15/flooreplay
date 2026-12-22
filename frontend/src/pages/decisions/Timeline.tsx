@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { useDecisionWorkspace } from '@/lib/decision-workspace'
 import { getOrderDecision, getOrderTimeline } from '@/lib/decisions'
 import type { TimelineCursor } from '@/lib/decisions-types'
-import { formatInstant } from '@/lib/status'
+import { formatInstant, isUtcIso } from '@/lib/status'
 
 function utcKey(instant: string) {
   return instant.replace(/(?:\.(\d+))?Z$/, (_, digits: string = '') => `.${digits.padEnd(6, '0')}Z`)
@@ -23,14 +23,6 @@ function closestIndex(times: string[], instant: string) {
     if (utcKey(times[index]) <= target) result = index
   }
   return result
-}
-
-function isUtcIso(value: string | null): value is string {
-  return Boolean(
-    value &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) &&
-    Number.isFinite(Date.parse(value)),
-  )
 }
 
 export function Timeline() {

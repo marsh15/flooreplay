@@ -33,7 +33,9 @@ Replay is a pure function: `(snapshot, policy, engine_version) → decision`. Th
 | `imports.py`, `publish.py` | Explicit-mapping CSV preview (no guessing columns, dates or units) and the publish step that stamps `known_at` from the database clock |
 | `service.py`, `models.py` | The fact store, stored evaluations, human records, policies, regression runs and owner-only adoption |
 | `views.py` | Read models for the screens: order summaries, the replayed decision with the facts it cites, the knowledge timeline |
-| `extraction/`, `extraction_service.py`, `review_service.py` | Note extraction with deterministic checks, provider protocol (Anthropic and an OpenAI adapter), spending ledger and the review queue. Not reachable from the web app |
+| `extraction/`, `extraction_service.py` | Note extraction with deterministic checks, provider protocol (Anthropic and an OpenAI adapter) and spending ledger. Not reachable from the web app |
+| `review_service.py` | The review queue. An order recorded as NEEDS_REVIEW waits there while the newest decision at the same or a later cutoff is absent or NEEDS_REVIEW. That state is computed from the recorded decisions, never stored; extraction fields that failed a check wait for a reviewer |
+| `resolutions.py` | A member's answer to a lot and QC conflict: how much of the lot is usable after that claim. It is a new fact, so earlier replays still show the conflict; a changed answer supersedes the previous one. Answers to several claims on one lot add up, whatever order they were given in |
 | `demo.py` | The synthetic Tiruppur demo, its nine frozen cases and the idempotent seeder |
 
 HTTP lives in `decisions_api.py`, `decisions_imports_api.py` and `decisions_review_api.py`, all under `/api/v1/decisions` and scoped by a required `workspace_id` query parameter.
@@ -52,12 +54,13 @@ HTTP lives in `decisions_api.py`, `decisions_imports_api.py` and `decisions_revi
 | A stock conflict cannot be auto-accepted | The gate returns CONFLICTING and the recommendation rules turn any non-READY gate into NEEDS_REVIEW |
 | A model never decides | Replay imports no provider and no decision route calls one (a test fails if one does); extraction output is verified by deterministic checks and goes to review if any check fails |
 | Policy adoption is deliberate | Adoption needs the workspace owner role from the membership row, a complete stored run against the currently adopted policy, an unchanged suite, and a written acknowledgement for each regressed case |
+| Limits count per visitor | Sign-in and anonymous replay limits use the address in `FLOORREPLAY_CLIENT_IP_HEADER`, which the hosting proxy overwrites. Without that setting they use the socket peer |
 | Workspaces do not leak | Every read is scoped by membership; an unreadable workspace answers 404. Only the public demo is readable without signing in, and it accepts no writes |
 
 ## Frontend (`frontend/src/`)
 
 - `pages/decisions/`: the order list, the order workbench, the knowledge timeline, the replay lab, the review queue and imports.
-- `components/decisions/`: gate banner, freshness badge, constraint card, fact drawer, record form, knowledge scrubber, policy diff, regression table, span highlight and the workspace picker.
+- `components/decisions/`: gate banner, freshness badge, constraint card, fact drawer, record form, knowledge scrubber, conflict form, policy diff, regression table and the workspace picker.
 - `lib/decisions.ts` is the only module that calls the decisions API. It speaks the backend's generated contract (`lib/generated-api.ts`) and hands the pages the shapes they render.
 - New replays load order-scoped evidence, including historical revisions of the relevant entities. The timeline pages that history under the selected policy. The order list uses an indexed lookup for each order's latest evaluation and shows metadata from that evaluation's cutoff.
 - Times are stored and sent in UTC and shown in India Standard Time.

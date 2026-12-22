@@ -1,13 +1,17 @@
 """Review queue (T20): human resolution of failed extraction fields and NEEDS_REVIEW evaluations.
 
 An item is created once per source and field, and never changes. Its state is derived from its
-event log: assignment events, then at most one decision. A decision either creates no fact
-(CONFIRMED of a missing field, REJECTED), or appends a NEW fact through `service.append_fact`
-with origin `human_review` (CONFIRMED of a failed field, CORRECTED).
+event log: assignment events, then at most one decision. A decision on an extracted field either
+creates no fact (CONFIRMED of a missing field, REJECTED), or appends a NEW fact through
+`service.append_fact` with origin `human_review` (CONFIRMED of a failed field, CORRECTED).
 
 A human fact must concern the item's own entity, and an attested value must match the fact it
-becomes. A prior fact has at most one live successor, enforced under an advisory lock. The claimed
-value stays readable on the item forever.
+becomes. A prior fact has at most one live successor, enforced under the workspace's knowledge
+lock. The claimed value stays readable on the item forever.
+
+An evaluation item cannot be decided here. It waits while the newest decision recorded for its
+order, at the same or a later cutoff, is absent or NEEDS_REVIEW, and reads CONFIRMED otherwise.
+That is computed on read, so the queue cannot disagree with the recorded decisions.
 
 Replay and snapshot code must not import this module. Only the API and extraction flows do.
 """
@@ -21,14 +25,15 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select, text
+from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from flooreplay.decisions import facts as fact_rules
 from flooreplay.decisions import service
 from flooreplay.decisions.models import (
     DecisionEvaluation,
+    DecisionRecord,
     FactRow,
     NoteExtraction,
     ReviewEvent,
@@ -130,8 +135,16 @@ def _derive(events: list[ReviewEvent]) -> tuple[str, str | None, str | None]:
     return ("ASSIGNED" if assignee else "OPEN"), assignee, None
 
 
-def _view(item: ReviewItem, events: list[ReviewEvent]) -> ReviewItemView:
-    state, assignee, resulting = _derive(events)
+def _state_events(item: ReviewItem, events: list[ReviewEvent]) -> list[ReviewEvent]:
+    """The events that count towards the state. Earlier versions could close an order's item without
+    a final decision; that event stays in the log, but recorded decisions alone settle the item."""
+    return [event for event in events if item.evaluation_id is None or event.kind not in DECISION_KINDS]
+
+
+def _view(item: ReviewItem, events: list[ReviewEvent], decided: set[str]) -> ReviewItemView:
+    state, assignee, resulting = _derive(_state_events(item, events))
+    if item.evaluation_id in decided:
+        state = "CONFIRMED"
     span = item.evidence_span
     return ReviewItemView(
         id=item.id,
@@ -277,22 +290,79 @@ def enqueue_from_extraction(session: Session, workspace_id: str, extraction_id: 
 
 
 def enqueue_needs_review(session: Session, workspace_id: str, evaluation_id: str) -> ReviewItem:
-    """The single item for an evaluation whose outcome is NEEDS_REVIEW. Idempotent."""
+    """The single item for an evaluation that calls for review. Idempotent."""
     row = session.get(DecisionEvaluation, (workspace_id, evaluation_id))
     if row is None:
         raise ServiceError("EVALUATION_UNKNOWN", "Evaluation not found", 404)
-    if row.outcome != Recommendation.NEEDS_REVIEW:
+    calls = select(DecisionEvaluation.id).where(
+        DecisionEvaluation.workspace_id == workspace_id, DecisionEvaluation.id == evaluation_id, _calls_for_review()
+    )
+    if session.scalar(calls) is None:
         raise ServiceError("EVALUATION_NOT_NEEDS_REVIEW", "Evaluation outcome is not NEEDS_REVIEW", 422)
     return _enqueue_evaluation(session, workspace_id, row)[0]
 
 
-def sync_queue(session: Session, workspace_id: str) -> SyncResult:
-    """Bring the queue up to date with stored extractions and NEEDS_REVIEW evaluations.
+def _awaiting_decision() -> ColumnElement[bool]:
+    """The newest decision for the evaluation's order, at its cutoff or later, is absent or NEEDS_REVIEW."""
+    later = aliased(DecisionEvaluation)
+    newest = (
+        select(DecisionRecord.decision)
+        .join(later, (later.workspace_id == DecisionRecord.workspace_id) & (later.id == DecisionRecord.evaluation_id))
+        .where(
+            later.workspace_id == DecisionEvaluation.workspace_id,
+            later.order_id == DecisionEvaluation.order_id,
+            later.cutoff >= DecisionEvaluation.cutoff,
+        )
+        .order_by(DecisionRecord.created_at.desc(), DecisionRecord.id.desc())
+        .limit(1)
+        .correlate(DecisionEvaluation)
+        .scalar_subquery()
+    )
+    return func.coalesce(newest, Recommendation.NEEDS_REVIEW.value) == Recommendation.NEEDS_REVIEW.value
 
-    Idempotent: a second call creates nothing. Only creation counts are returned.
+
+def _calls_for_review() -> ColumnElement[bool]:
+    """The engine asked for review, or a person recorded NEEDS_REVIEW over its answer."""
+    return or_(
+        DecisionEvaluation.outcome == Recommendation.NEEDS_REVIEW.value,
+        exists().where(
+            DecisionRecord.workspace_id == DecisionEvaluation.workspace_id,
+            DecisionRecord.evaluation_id == DecisionEvaluation.id,
+            DecisionRecord.decision == Recommendation.NEEDS_REVIEW.value,
+        ),
+    )
+
+
+def _decided_evaluations(session: Session, workspace_id: str, evaluation_id: str | None = None) -> set[str]:
+    """Evaluations in the queue whose order now has a final decision."""
+    statement = select(DecisionEvaluation.id).where(
+        DecisionEvaluation.workspace_id == workspace_id,
+        exists().where(
+            ReviewItem.workspace_id == DecisionEvaluation.workspace_id,
+            ReviewItem.evaluation_id == DecisionEvaluation.id,
+        ),
+        ~_awaiting_decision(),
+    )
+    if evaluation_id is not None:
+        statement = statement.where(DecisionEvaluation.id == evaluation_id)
+    return set(session.scalars(statement))
+
+
+def sync_queue(session: Session, workspace_id: str) -> SyncResult:
+    """Bring the queue up to date with stored extractions and evaluations awaiting a decision.
+
+    Idempotent: a second call creates nothing. Only creation counts are returned. Sources that
+    already have an item are skipped in the query, so a repeat call does little work.
     """
     extractions = session.execute(
-        select(NoteExtraction).where(NoteExtraction.workspace_id == workspace_id, NoteExtraction.status == "COMPLETED")
+        select(NoteExtraction).where(
+            NoteExtraction.workspace_id == workspace_id,
+            NoteExtraction.status == "COMPLETED",
+            ~exists().where(
+                ReviewItem.workspace_id == NoteExtraction.workspace_id,
+                ReviewItem.extraction_id == NoteExtraction.id,
+            ),
+        )
     ).scalars().all()
     extraction_created = 0
     for extraction in extractions:
@@ -300,7 +370,12 @@ def sync_queue(session: Session, workspace_id: str) -> SyncResult:
     evaluations = session.execute(
         select(DecisionEvaluation).where(
             DecisionEvaluation.workspace_id == workspace_id,
-            DecisionEvaluation.outcome == Recommendation.NEEDS_REVIEW.value,
+            _calls_for_review(),
+            ~exists().where(
+                ReviewItem.workspace_id == DecisionEvaluation.workspace_id,
+                ReviewItem.evaluation_id == DecisionEvaluation.id,
+            ),
+            _awaiting_decision(),
         )
     ).scalars().all()
     evaluation_created = sum(1 for evaluation in evaluations if _enqueue_evaluation(session, workspace_id, evaluation)[1])
@@ -322,7 +397,8 @@ def list_items(
         ).scalars()
     )
     events = _events_for(session, workspace_id)
-    views = [_view(item, events.get(item.id, [])) for item in items]
+    decided = _decided_evaluations(session, workspace_id)
+    views = [_view(item, events.get(item.id, []), decided) for item in items]
     if state is not None:
         views = [view for view in views if view.state == state]
     if assignee is not None:
@@ -333,7 +409,8 @@ def list_items(
 def get_item(session: Session, workspace_id: str, item_id: str) -> ReviewItemDetail:
     item = _load(session, workspace_id, item_id)
     events = _events_for(session, workspace_id, [item_id]).get(item_id, [])
-    return ReviewItemDetail(item=_view(item, events), events=[_event_view(e) for e in events])
+    decided = _decided_evaluations(session, workspace_id, item.evaluation_id) if item.evaluation_id else set()
+    return ReviewItemDetail(item=_view(item, events, decided), events=[_event_view(e) for e in events])
 
 
 def _load(session: Session, workspace_id: str, item_id: str) -> ReviewItem:
@@ -418,6 +495,8 @@ def _begin_decision(
     session: Session, workspace_id: str, item_id: str, actor_id: str, note: str
 ) -> tuple[ReviewItem, list[ReviewEvent]]:
     item = _locked(session, workspace_id, item_id)
+    if item.evaluation_id is not None:
+        raise ServiceError("DECISION_REQUIRED", "Record a final decision on the order to close this item", 422)
     events = _events_for(session, workspace_id, [item_id]).get(item_id, [])
     _require_undecided(events)
     _require_actor(session, workspace_id, actor_id, events)
@@ -493,11 +572,8 @@ def _human_fact(
     """Append the human fact. Origin, review state and provenance are set here, never by the caller."""
     target = _check_binding(session, workspace_id, item, draft)
     _check_attested(session, workspace_id, item, draft, value)
-    # Forks: one advisory lock per workspace and entity serialises successors of the same fact.
-    session.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-        {"key": f"review-fact:{workspace_id}:{draft.entity_key}"},
-    )
+    # Forks: the lock every fact write takes also serialises successors of the same fact.
+    service.lock_knowledge_write(session, workspace_id)
     if target is not None and session.scalar(
         select(FactRow.id).where(FactRow.workspace_id == workspace_id, FactRow.supersedes_id == target.id)
     ) is not None:
@@ -540,7 +616,9 @@ def assign(session: Session, workspace_id: str, item_id: str, actor_id: str, ass
     """
     item = _locked(session, workspace_id, item_id)
     events = _events_for(session, workspace_id, [item_id]).get(item_id, [])
-    _require_undecided(events)
+    _require_undecided(_state_events(item, events))
+    if item.evaluation_id is not None and _decided_evaluations(session, workspace_id, item.evaluation_id):
+        raise ServiceError("REVIEW_ALREADY_DECIDED", "This order already has a final decision", 409)
     _, current, _ = _derive(events)
     owner = _is_owner(session, workspace_id, actor_id)
     if assignee_id is None:

@@ -18,7 +18,8 @@ from pydantic import BaseModel, Field
 
 from .auth import Account, require_reviewer
 from .db import session_scope
-from .decisions import review_service
+from .decisions import resolutions, review_service
+from .decisions.resolutions import ResolutionView, ResolveRequest
 from .decisions.review_service import FactDraft, ReviewItemDetail, ReviewItemView, SyncResult
 from .decisions_api import WorkspaceQuery, _member, _readable
 
@@ -49,6 +50,19 @@ class CorrectRequest(NoteRequest):
 
 def install_review_routes(app: FastAPI) -> None:
     prefix = "/api/v1/decisions/review-items"
+
+    @app.post("/api/v1/decisions/resolutions", response_model=ResolutionView)
+    def resolve_conflict(
+        body: ResolveRequest,
+        request: Request,
+        user: Annotated[Account, Depends(require_reviewer)],
+        workspace_id: WorkspaceQuery,
+    ) -> ResolutionView:
+        """State how much of a lot is usable despite a QC claim, as a new reviewed fact."""
+        ws = _readable(request, workspace_id)
+        with session_scope() as session:
+            _member(session, user, ws)
+            return resolutions.resolve_conflict(session, ws, body, user)
 
     @app.get(prefix, response_model=ReviewItemList)
     def list_review_items(

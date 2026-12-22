@@ -84,7 +84,6 @@ test('an incomplete regression run cannot enable adoption', async ({ page }) => 
 })
 
 test('a stored run can be refreshed after completion', async ({ page }) => {
-  let reads = 0
   await page.route('**/api/v1/**', (route) => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -93,12 +92,8 @@ test('a stored run can be refreshed after completion', async ({ page }) => {
     if (path.endsWith('/regression-runs') && request.method() === 'POST')
       return route.fulfill({ json: { ...fixture.run, complete: false } })
     if (path.endsWith('/regression-runs')) return route.fulfill({ json: { items: [] } })
-    if (path.endsWith('/regression-runs/run-candidate-001')) {
-      reads += 1
-      return route.fulfill({
-        json: reads === 1 ? { ...fixture.run, complete: false } : fixture.run,
-      })
-    }
+    if (path.endsWith('/regression-runs/run-candidate-001'))
+      return route.fulfill({ json: fixture.run })
     return route.fulfill({ status: 404, json: { detail: 'Unexpected lab request' } })
   })
 
@@ -110,6 +105,32 @@ test('a stored run can be refreshed after completion', async ({ page }) => {
   await expect(page.getByText('Stored regression run refreshed.')).toBeVisible()
   await page.getByLabel('Acknowledgement for Safety margin order').fill('Reviewed this regression.')
   await expect(page.getByRole('button', { name: 'Adopt policy' })).toBeEnabled()
+})
+
+test('a slow lookup of the stored run does not replace the run just made', async ({ page }) => {
+  let releaseLookup = () => {}
+  const lookup = new Promise<void>((resolve) => (releaseLookup = resolve))
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('/policies')) return route.fulfill({ json: fixture.policies })
+    if (path.endsWith('/policies/diff')) return route.fulfill({ json: fixture.diff })
+    if (path.endsWith('/regression-runs') && request.method() === 'POST')
+      return route.fulfill({ json: fixture.run })
+    if (path.endsWith('/regression-runs')) {
+      await lookup
+      // The page may have dropped this request already.
+      return route.fulfill({ json: { items: [] } }).catch(() => {})
+    }
+    return route.fulfill({ status: 404, json: { detail: 'Unexpected lab request' } })
+  })
+
+  await page.goto('/lab')
+  await page.getByRole('button', { name: 'Run regression' }).click()
+  await expect(page.getByText('Earlier fabric shortage')).toBeVisible()
+  releaseLookup()
+  await page.waitForTimeout(500)
+  await expect(page.getByText('Earlier fabric shortage')).toBeVisible()
 })
 
 for (const mismatch of [
@@ -187,4 +208,73 @@ test('a stored run for the selected candidate loads without running anything', a
   await page.getByRole('button', { name: 'Run regression' }).click()
   await expect(page.getByText(/needs a signed-in member of a private workspace/)).toBeVisible()
   expect(started).toBe(1)
+})
+
+test('adoption refreshes the adopted policy and switching workspace clears the previous run', async ({
+  page,
+}) => {
+  const adopted: Record<string, string> = { 'ws-a': 'policy-base', 'ws-b': 'policy-base' }
+  const runWorkspaces: (string | null)[] = []
+  await page.route('**/api/v1/**', (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const path = url.pathname
+    const workspace = url.searchParams.get('workspace_id')
+    if (path.endsWith('/auth/login'))
+      return route.fulfill({
+        json: {
+          token: 'synthetic-owner',
+          user: { id: 'owner', username: 'owner', display_name: 'Owner', role: 'owner' },
+        },
+      })
+    if (path.endsWith('/workspaces'))
+      return route.fulfill({
+        json: {
+          items: ['a', 'b'].map((id) => ({
+            id: `ws-${id}`,
+            name: `Factory ${id.toUpperCase()}`,
+            visibility: 'private',
+            role: 'owner',
+          })),
+        },
+      })
+    if (path.endsWith('/policies'))
+      return route.fulfill({
+        json: { ...fixture.policies, adopted: adopted[workspace ?? ''] ?? 'policy-base' },
+      })
+    if (path.endsWith('/policies/diff')) return route.fulfill({ json: fixture.diff })
+    if (path.endsWith('/regression-runs')) {
+      runWorkspaces.push(workspace)
+      const items = workspace === 'ws-a' ? [fixture.run] : []
+      return route.fulfill({ json: { items } })
+    }
+    if (path.endsWith('/adopt')) {
+      adopted[workspace ?? ''] = 'policy-candidate'
+      return route.fulfill({ json: { id: 'adoption-1', adopted_by: 'owner' } })
+    }
+    return route.fulfill({ status: 404, json: { detail: 'Unexpected lab request' } })
+  })
+
+  await page.goto('/lab')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByLabel('Username').fill('owner')
+  await page.getByLabel('Password').fill('synthetic-password')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByLabel('Workspace').selectOption('ws-a')
+  const acknowledgement = page.getByLabel('Acknowledgement for Safety margin order')
+  await acknowledgement.fill('Reviewed in factory A.')
+
+  await page.getByLabel('Workspace').selectOption('ws-b')
+  await expect.poll(() => runWorkspaces.at(-1)).toBe('ws-b')
+  await expect(acknowledgement).toHaveCount(0)
+  await expect(page.getByText('Earlier fabric shortage')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Adopt policy' })).toBeDisabled()
+
+  await page.getByLabel('Workspace').selectOption('ws-a')
+  await expect(acknowledgement).toHaveValue('')
+  await acknowledgement.fill('Reviewed again in factory A.')
+  await page.getByRole('button', { name: 'Adopt policy' }).click()
+  await expect(page.getByText('Policy adopted')).toBeVisible()
+  await expect(page.getByText(/^Adopted: policy-candidate/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Adopt policy' })).toBeDisabled()
 })

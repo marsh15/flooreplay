@@ -57,3 +57,13 @@ Rules:
 - PLAN.md section: "Constraints", CAPACITY (not edited; this entry is the pending change until the week-1 freeze).
 - Affected tasks / tests: T8 (`decisions/constraints.py`, `tests/decisions/test_constraints.py`: `test_efficiency_is_the_free_minute_weighted_average_when_every_line_day_gives_it`, `test_efficiency_weights_are_free_minutes_after_commitments`, the CAPACITY monotonicity property); T9 and the demo cases if a case supplies `efficiency_pct`.
 - Decided by: owner to confirm (implemented provisionally in T8).
+
+### 2026-12-22 Reviewed answers to several QC claims on one lot add up
+
+- Date: 2026-12-22
+- Source interview id: none. Found by the release review; it is not a practitioner finding and the owner has not yet reviewed it.
+- What changed: before, `decision-v2` read only the newest reviewed `usable_qty` on a lot and subtracted every other QC claim in full, including claims a reviewer had already answered. Usable stock therefore depended on which claim was answered last. After: the newest answer per claim counts, and each further answer takes off what it withholds (`lot.qty - usable_qty`). Example: a 500 kg lot with claims of 200 kg and 50 kg, answered 480 kg and 490 kg, has 470 kg usable in either order.
+- Engine version: unchanged. With at most one answer per lot the result is byte-identical, and no released write path could store answers to two claims on one lot, so no stored replay can differ. `decision-v1` is untouched.
+- PLAN.md section: "Constraints", FABRIC usable stock (not edited).
+- Affected tasks / tests: T8 (`decisions/constraints.py`, `test_answers_to_two_claims_add_up_in_either_order`).
+- Decided by: owner to confirm.

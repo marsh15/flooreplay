@@ -351,3 +351,12 @@ def test_notes_profile_is_stored_as_pending_extraction_without_facts() -> None:
     assert all(item["state"] == "pending_extraction" for item in view["pending_extraction"])
     assert len(stored_artifacts(ws, key)) == 1
     assert counts(ws) == (1, 0)
+
+
+def test_an_as_of_without_a_utc_equivalent_is_422() -> None:
+    client, _ = client_for("owner")
+    ws = owner_workspace(client)
+    response = client.post(
+        f"{ROUTE}/preview", params={"workspace_id": ws}, json=body(erp_raw(), as_of="0001-01-01T00:00:00+05:30")
+    )
+    assert (response.status_code, error_code(response)) == (422, "INVALID_IMPORT")

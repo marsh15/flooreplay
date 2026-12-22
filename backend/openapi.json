@@ -3596,6 +3596,60 @@
         }
       }
     },
+    "/api/v1/decisions/resolutions": {
+      "post": {
+        "summary": "Resolve Conflict",
+        "description": "State how much of a lot is usable despite a QC claim, as a new reviewed fact.",
+        "operationId": "resolve_conflict_api_v1_decisions_resolutions_post",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "description": "Workspace the caller belongs to",
+              "title": "Workspace Id"
+            },
+            "description": "Workspace the caller belongs to"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolutionView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/decisions/review-items": {
       "get": {
         "summary": "List Review Items",
@@ -7858,6 +7912,100 @@
           "decision_digest"
         ],
         "title": "ReplayResult"
+      },
+      "ResolutionView": {
+        "properties": {
+          "fact_id": {
+            "type": "string",
+            "title": "Fact Id"
+          },
+          "entity_key": {
+            "type": "string",
+            "title": "Entity Key"
+          },
+          "usable_qty": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "reviewer": {
+            "type": "string",
+            "title": "Reviewer"
+          },
+          "known_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Known At"
+          },
+          "usable_from": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Usable From",
+            "description": "First cutoff at which a replay with this answer can be saved"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fact_id",
+          "entity_key",
+          "usable_qty",
+          "reviewer",
+          "known_at",
+          "usable_from"
+        ],
+        "title": "ResolutionView"
+      },
+      "ResolveRequest": {
+        "properties": {
+          "rule_id": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Rule Id"
+          },
+          "left_fact_id": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Left Fact Id",
+            "description": "The lot fact named by the conflict"
+          },
+          "right_fact_id": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Right Fact Id",
+            "description": "The QC fact named by the conflict"
+          },
+          "usable_qty": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,15}|(?=[\\d.]{1,19}0*$)\\d{0,15}\\.\\d{0,3}0*$)"
+              }
+            ],
+            "title": "Usable Qty",
+            "description": "Usable quantity of the lot considering only this claim, in the lot's own unit"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rule_id",
+          "left_fact_id",
+          "right_fact_id",
+          "usable_qty",
+          "reason"
+        ],
+        "title": "ResolveRequest"
       },
       "ReviewCheckRequest": {
         "properties": {

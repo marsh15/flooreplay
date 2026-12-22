@@ -16,7 +16,7 @@ async function mockReviewApi(page: Page, posted: Posted[] = []) {
       return route.fulfill({ json: fixture })
     }
     if (
-      /\/review-items\/[^/]+\/(confirm|correct|reject)$/.test(path) &&
+      /\/review-items\/[^/]+\/(confirm|reject|assign)$/.test(path) &&
       request.method() === 'POST'
     ) {
       posted.push({ path: path.split('/review-items/')[1], body: request.postDataJSON() })
@@ -32,11 +32,11 @@ test('review items group per source, quote Tamil evidence and hide resolved item
   await mockReviewApi(page)
   await page.goto('/review')
   await expect(page.getByRole('heading', { name: 'Review queue' })).toBeVisible()
-  // Three pending sources; the confirmed item is not shown.
-  await expect(page.getByRole('article')).toHaveCount(3)
+  // Four pending sources; the confirmed item is not shown.
+  await expect(page.getByRole('article')).toHaveCount(4)
   await expect(page.getByRole('link', { name: 'Open order POLO-224' })).toHaveAttribute(
     'href',
-    '/orders/POLO-224',
+    '/orders/POLO-224?evaluation=eval-224',
   )
   await expect(page.getByText('துளை இல்லை', { exact: true })).toBeVisible()
   await expect(page.getByText('(characters 12–22)')).toBeVisible()
@@ -48,70 +48,70 @@ test('review items group per source, quote Tamil evidence and hide resolved item
   expect(axe.violations).toEqual([])
 })
 
-test('a correction is sent once per changed field with the reviewer note', async ({ page }) => {
+test('each item offers only the actions the API accepts for it', async ({ page }) => {
   const posted: Posted[] = []
   await mockReviewApi(page, posted)
   await page.goto('/review')
-  await page.getByLabel('Value for issue in ext-tamil').fill('shade_fail')
-  await page.getByLabel('Reason for ext-tamil').fill('QC confirmed the shade failure.')
-  await page.getByRole('button', { name: 'Correct ext-tamil' }).click()
+  // A failed claim needs a new fact to be confirmed, so it can only be rejected here.
+  await expect(page.getByRole('button', { name: /^Confirm/ })).toHaveCount(1)
+  const confirm = page.getByRole('button', { name: 'Confirm not stated in ext-missing' })
+  await expect(confirm).toBeDisabled()
+  await page.getByLabel('Reason for ext-missing').fill('  ')
+  await expect(confirm).toBeDisabled()
+  await page.getByLabel('Reason for ext-missing').fill('The note gives no quantity.')
+  await confirm.click()
+  await expect(page.getByText('Review action recorded.')).toBeVisible()
+
+  await page.getByLabel('Reason for ext-tamil').fill('The note says there is no hole.')
+  await page.getByRole('button', { name: 'Reject ext-tamil' }).click()
+  await expect.poll(() => posted.length).toBe(3)
+
+  // An order closes only when a final decision is recorded on it.
+  const order = page.getByRole('article').filter({ hasText: 'POLO-224' })
+  await expect(order.getByRole('link', { name: 'Open order POLO-224' })).toBeVisible()
+  await expect(order.getByRole('textbox')).toHaveCount(0)
+  await expect(order.getByRole('button', { name: /reject|close|confirm/i })).toHaveCount(0)
   await expect
     .poll(() => posted)
     .toEqual([
-      {
-        path: 'item-issue/correct',
-        body: { note: 'QC confirmed the shade failure.', value: 'shade_fail' },
-      },
+      { path: 'item-missing/confirm', body: { note: 'The note gives no quantity.' } },
+      { path: 'item-lot/reject', body: { note: 'The note says there is no hole.' } },
+      { path: 'item-issue/reject', body: { note: 'The note says there is no hole.' } },
     ])
 })
 
-test('confirm and reject apply to every flagged field and need a nonblank reason', async ({
+test('a refusal is explained and the queue reloads after a partly saved action', async ({
   page,
 }) => {
-  const posted: Posted[] = []
-  await mockReviewApi(page, posted)
+  let tamilRejected = false
+  await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/review-items'))
+      return route.fulfill({
+        json: {
+          items: fixture.items.filter((item) => !(tamilRejected && item.id === 'item-lot')),
+        },
+      })
+    if (path.endsWith('/item-lot/reject')) {
+      tamilRejected = true
+      return route.fulfill({ json: fixture.items[0] })
+    }
+    if (path.endsWith('/item-issue/reject'))
+      return route.fulfill({
+        status: 403,
+        json: {
+          code: 'REVIEW_ASSIGNEE_REQUIRED',
+          message: 'Only the assignee or a workspace owner can decide this item',
+        },
+      })
+    return route.fulfill({ status: 404, json: { detail: 'Unexpected review request' } })
+  })
   await page.goto('/review')
-  const confirmButton = page.getByRole('button', { name: 'Confirm ext-tamil' })
-  await expect(confirmButton).toBeDisabled()
-  await page.getByLabel('Reason for ext-tamil').fill('QC reviewed the source note.')
-  await expect(confirmButton).toBeEnabled()
-  await confirmButton.click()
-  await expect
-    .poll(() => posted)
-    .toEqual([
-      { path: 'item-lot/confirm', body: { note: 'QC reviewed the source note.', value: 'L-221' } },
-      {
-        path: 'item-issue/confirm',
-        body: { note: 'QC reviewed the source note.', value: 'defect' },
-      },
-    ])
-
-  await page.getByLabel('Reason for ext-tanglish').fill('A supervisor verified the clean lot.')
-  await page.getByRole('button', { name: 'Reject ext-tanglish' }).click()
-  await expect
-    .poll(() => posted.at(-1))
-    .toEqual({
-      path: 'item-tanglish/reject',
-      body: { note: 'A supervisor verified the clean lot.' },
-    })
-})
-
-test('a correction can clear a false-positive field', async ({ page }) => {
-  const posted: Posted[] = []
-  await mockReviewApi(page, posted)
-  await page.goto('/review')
-  await page.getByLabel('Value for issue in ext-tanglish').fill('')
-  await page.getByLabel('Evidence for issue in ext-tanglish').fill('')
-  await page.getByLabel('Reason for ext-tanglish').fill('The note says there was no hole.')
-  await page.getByRole('button', { name: 'Correct ext-tanglish' }).click()
-  await expect
-    .poll(() => posted)
-    .toEqual([
-      {
-        path: 'item-tanglish/correct',
-        body: { note: 'The note says there was no hole.', value: null },
-      },
-    ])
+  await page.getByLabel('Reason for ext-tamil').fill('Checked with QC.')
+  await page.getByRole('button', { name: 'Reject ext-tamil' }).click()
+  await expect(page.getByRole('alert')).toContainText('Only the assignee or a workspace owner')
+  await expect(page.getByText('(characters 0–5)')).toHaveCount(0)
+  await expect(page.getByText('துளை இல்லை', { exact: true })).toBeVisible()
 })
 
 test('signed-out visitors are told to sign in instead of seeing an empty queue', async ({

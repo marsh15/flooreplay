@@ -6,7 +6,7 @@
       "extraction_id": "ext-tamil",
       "evaluation_id": null,
       "field": "lot_id",
-      "field_status": "needs_review",
+      "field_status": "failed",
       "check_codes": ["entity_exists"],
       "claimed_value": "L-221",
       "evidence_span": {
@@ -26,7 +26,7 @@
       "extraction_id": "ext-tamil",
       "evaluation_id": null,
       "field": "issue",
-      "field_status": "needs_review",
+      "field_status": "failed",
       "check_codes": ["negation"],
       "claimed_value": "defect",
       "evidence_span": {
@@ -45,9 +45,9 @@
       "source_kind": "EVALUATION",
       "extraction_id": null,
       "evaluation_id": "eval-224",
-      "field": "decision",
+      "field": "outcome",
       "field_status": "needs_review",
-      "check_codes": ["NEEDS_REVIEW"],
+      "check_codes": [],
       "claimed_value": "NEEDS_REVIEW",
       "evidence_span": null,
       "entity_key": "order:POLO-224",
@@ -62,7 +62,7 @@
       "extraction_id": "ext-tanglish",
       "evaluation_id": null,
       "field": "issue",
-      "field_status": "needs_review",
+      "field_status": "failed",
       "check_codes": ["negation"],
       "claimed_value": "defect",
       "evidence_span": {
@@ -77,12 +77,28 @@
       "created_at": "2026-10-22T05:15:00Z"
     },
     {
+      "id": "item-missing",
+      "source_kind": "EXTRACTION_FIELD",
+      "extraction_id": "ext-missing",
+      "evaluation_id": null,
+      "field": "qty",
+      "field_status": "missing",
+      "check_codes": ["missing"],
+      "claimed_value": null,
+      "evidence_span": null,
+      "entity_key": "lot:L-224",
+      "state": "OPEN",
+      "assignee_id": null,
+      "resulting_fact_id": null,
+      "created_at": "2026-10-22T05:18:00Z"
+    },
+    {
       "id": "item-done",
       "source_kind": "EXTRACTION_FIELD",
       "extraction_id": "ext-done",
       "evaluation_id": null,
       "field": "issue",
-      "field_status": "needs_review",
+      "field_status": "failed",
       "check_codes": ["negation"],
       "claimed_value": "defect",
       "evidence_span": {
