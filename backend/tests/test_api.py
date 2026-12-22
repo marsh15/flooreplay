@@ -12,6 +12,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
+from flooreplay import service
 from flooreplay.api import app
 
 pytestmark = pytest.mark.skipif(
@@ -96,6 +97,20 @@ def test_idempotency_semantics(client: TestClient):
     assert first.json()["id"] == same.json()["id"]
     assert conflict.status_code == 409
     assert conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
+
+
+def test_a_replay_that_loses_a_race_for_its_key_returns_the_stored_attempt(client: TestClient, monkeypatch):
+    """Both requests looked before either stored; the loser must not surface a database error."""
+    body = {"scenario_id": "SCEN-HERO", "scenario_revision": 2, "configuration_id": "CFG-IMPROVED-V1",
+            "idempotency_key": f"race-{uuid.uuid4().hex}"}
+    winner = client.post("/api/v1/replays", json=body)
+    look = service._existing_replay
+    answers = iter([lambda *_: None, look, lambda *_: None, look])
+    monkeypatch.setattr(service, "_existing_replay", lambda *args: next(answers)(*args))
+    loser = client.post("/api/v1/replays", json=body)
+    assert (loser.status_code, loser.json()["id"]) == (200, winner.json()["id"])
+    other = client.post("/api/v1/replays", json={**body, "scenario_revision": 1})
+    assert (other.status_code, other.json()["code"]) == (409, "IDEMPOTENCY_CONFLICT")
 
 
 def test_error_envelope(client: TestClient):

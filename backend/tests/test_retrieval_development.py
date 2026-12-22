@@ -1,6 +1,7 @@
 """Development-only retrieval observations, never fresh holdout cases."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -8,7 +9,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import delete, select
 
-from flooreplay import ai_runs, openai_provider
+from flooreplay import ai_runs, openai_provider, retrieval
 from flooreplay.config import settings
 from flooreplay.db import session_scope
 from flooreplay.domain.hashing import incident_digest
@@ -18,6 +19,7 @@ from flooreplay.incident_service import create_analysis
 from flooreplay.models import IncidentAnalysis, IncidentRevision
 from flooreplay.paid_models import AIRun, CorpusRelease, RetrievalRun, SpendEntry
 from flooreplay.retrieval import hybrid_search, lexical_search, precedent_comparison, publish_corpus
+from flooreplay.spending import lock
 
 
 def development_payload(incident_id, cutoff, *, line='DEV-S', lineage=None, split='historical'):
@@ -138,3 +140,34 @@ def test_hybrid_unrelated_cached_vectors_have_no_useful_precedent(development_co
     finally:
         with session_scope() as session:
             session.execute(delete(EmbeddingArtifact).where(EmbeddingArtifact.id.in_(artifact_ids)))
+
+
+def test_a_search_refused_before_any_spend_can_be_retried_with_its_key(development_corpus, monkeypatch):
+    case = development_corpus
+    args = ('material fabric', case['prefix'], 'retry-hybrid', case['corpus_id'], case['cutoff'], case['current']['id'])
+    for _ in range(2):  # the corpus is not indexed; the second answer must not be RETRIEVAL_PENDING
+        with pytest.raises(ServiceError) as caught:
+            hybrid_search(*args)
+        assert caught.value.code == 'CORPUS_NOT_INDEXED'
+
+    def interrupted(*_args, **_kwargs):
+        raise ServiceError('PROVIDER_UNCERTAIN', 'Embedding request interrupted; reservation retained', 503)
+
+    monkeypatch.setattr(retrieval, '_hybrid_search', interrupted)
+    codes = []
+    for _ in range(2):  # a call that may have been billed is never repeated
+        with pytest.raises(ServiceError) as caught:
+            hybrid_search(*args)
+        codes.append(caught.value.code)
+    assert codes == ['PROVIDER_UNCERTAIN', 'RETRIEVAL_PENDING']
+
+
+def test_local_search_does_not_wait_for_the_spending_lock(development_corpus):
+    case = development_corpus
+    with session_scope() as session, ThreadPoolExecutor(max_workers=1) as pool:
+        lock(session)
+        search = pool.submit(lexical_search, 'material fabric', case['prefix'], 'unblocked', case['corpus_id'], case['cutoff'], case['current']['id'])
+        try:
+            assert search.result(timeout=60)['results']
+        finally:
+            session.rollback()  # release the lock even on failure, so the worker can finish

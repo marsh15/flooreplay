@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .config import settings
@@ -116,6 +117,21 @@ def _workspace_request_key(workspace_id: str, key: str, operation: str) -> str:
     return operation + "-" + digest({"workspace": workspace_id, "key": key, "operation": operation})
 
 
+def _existing_replay(
+    session: Session, idempotency_key: str, request_payload: dict[str, Any]
+) -> ReplayAttempt | None:
+    existing = session.scalar(
+        select(ReplayAttempt).where(ReplayAttempt.idempotency_key == idempotency_key)
+    )
+    if existing is not None and existing.request_payload != request_payload:
+        raise ServiceError(
+            "IDEMPOTENCY_CONFLICT",
+            "This idempotency key was used with a different request.",
+            409,
+        )
+    return existing
+
+
 def execute_replay(
     session: Session,
     scenario_id: str,
@@ -136,16 +152,8 @@ def execute_replay(
         "scenario_revision": scenario_revision,
         "configuration_id": configuration_id,
     }
-    existing = session.execute(
-        select(ReplayAttempt).where(ReplayAttempt.idempotency_key == idempotency_key)
-    ).scalar_one_or_none()
+    existing = _existing_replay(session, idempotency_key, request_payload)
     if existing is not None:
-        if existing.request_payload != request_payload:
-            raise ServiceError(
-                "IDEMPOTENCY_CONFLICT",
-                "This idempotency key was used with a different request.",
-                409,
-            )
         return existing
 
     attempt = ReplayAttempt(
@@ -156,7 +164,16 @@ def execute_replay(
         lifecycle="RUNNING",
         request_payload=request_payload,
     )
-    session.add(attempt)
+    try:
+        with session.begin_nested():
+            session.add(attempt)
+            session.flush()
+    except IntegrityError:
+        # A concurrent request with the same key stored its attempt first.
+        existing = _existing_replay(session, idempotency_key, request_payload)
+        if existing is None:
+            raise
+        return existing
     session.commit()  # the attempt exists before execution; restarts can mark it INTERRUPTED
     started = time.monotonic()
 
@@ -470,6 +487,27 @@ def _classify(baseline_verdict: str, candidate_verdict: str) -> str:
     return "UNCHANGED_FAIL"
 
 
+def _existing_comparison(
+    session: Session,
+    idempotency_key: str,
+    suite_id: str,
+    baseline_config_id: str,
+    candidate_config_id: str,
+) -> ComparisonReport | None:
+    existing = session.scalar(
+        select(ComparisonReport).where(ComparisonReport.idempotency_key == idempotency_key)
+    )
+    if existing is not None and (
+        existing.suite_id, existing.baseline_config_id, existing.candidate_config_id
+    ) != (suite_id, baseline_config_id, candidate_config_id):
+        raise ServiceError(
+            "IDEMPOTENCY_CONFLICT",
+            "This idempotency key was used with a different comparison request.",
+            409,
+        )
+    return existing
+
+
 def _run_one(
     session: Session,
     scenario: ScenarioRevision,
@@ -522,28 +560,11 @@ def run_comparison(
         raise ServiceError("CONFIGURATION_UNKNOWN", "Unknown execution configuration", 404)
 
     idempotency_key = _workspace_request_key(suite.workspace_id, idempotency_key, "comparison")
-    request_payload = {
-        "suite_id": suite_id,
-        "baseline_config_id": baseline_config_id,
-        "candidate_config_id": candidate_config_id,
-    }
-    existing = session.execute(
-        select(ComparisonReport).where(ComparisonReport.idempotency_key == idempotency_key)
-    ).scalar_one_or_none()
+    existing = _existing_comparison(
+        session, idempotency_key, suite_id, baseline_config_id, candidate_config_id
+    )
     if existing is not None:
-        same_request = (
-            existing.suite_id == suite_id
-            and existing.baseline_config_id == baseline_config_id
-            and existing.candidate_config_id == candidate_config_id
-        )
-        if not same_request:
-            raise ServiceError(
-                "IDEMPOTENCY_CONFLICT",
-                "This idempotency key was used with a different comparison request.",
-                409,
-            )
         return existing
-    _ = request_payload  # documented request identity, mirrored by the columns above
 
     deadline = time.monotonic() + settings.suite_budget_seconds
     items: list[dict[str, Any]] = []
@@ -608,7 +629,18 @@ def run_comparison(
         totals={**totals, "completed": len(items), "total": len(suite.items)},
         manifest_digest=manifest_digest,
     )
-    session.add(report)
+    try:
+        with session.begin_nested():
+            session.add(report)
+            session.flush()
+    except IntegrityError:
+        # A concurrent request with the same key stored its report first.
+        existing = _existing_comparison(
+            session, idempotency_key, suite_id, baseline_config_id, candidate_config_id
+        )
+        if existing is None:
+            raise
+        return existing
     session.commit()
     return report
 
