@@ -28,7 +28,9 @@ export function NavigationEffects() {
     // The first load keeps the browser's own focus and scroll position.
     if (previous.current !== null && previous.current !== pathname) {
       window.scrollTo({ top: 0, behavior: 'instant' })
-      document.getElementById('main-content')?.focus({ preventScroll: true })
+      // Pages load lazily, so a dialog can open before the change lands. Taking its focus would close it.
+      if (!document.activeElement?.closest('[role="dialog"]'))
+        document.getElementById('main-content')?.focus({ preventScroll: true })
     }
     previous.current = pathname
   }, [pathname])
