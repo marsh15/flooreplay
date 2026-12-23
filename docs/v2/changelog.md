@@ -61,9 +61,9 @@ Rules:
 ### 2026-12-22 Reviewed answers to several QC claims on one lot add up
 
 - Date: 2026-12-22
-- Source interview id: none. Found by the release review; it is not a practitioner finding and the owner has not yet reviewed it.
+- Source interview id: none. Found by the release review; it is not a practitioner finding.
 - What changed: before, `decision-v2` read only the newest reviewed `usable_qty` on a lot and subtracted every other QC claim in full, including claims a reviewer had already answered. Usable stock therefore depended on which claim was answered last. After: the newest answer per claim counts, and each further answer takes off what it withholds (`lot.qty - usable_qty`). Example: a 500 kg lot with claims of 200 kg and 50 kg, answered 480 kg and 490 kg, has 470 kg usable in either order.
 - Engine version: unchanged. With at most one answer per lot the result is byte-identical, and no released write path could store answers to two claims on one lot, so no stored replay can differ. `decision-v1` is untouched.
 - PLAN.md section: "Constraints", FABRIC usable stock (not edited).
 - Affected tasks / tests: T8 (`decisions/constraints.py`, `test_answers_to_two_claims_add_up_in_either_order`).
-- Decided by: owner to confirm.
+- Decided by: owner, confirmed 2026-12-23.
