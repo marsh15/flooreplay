@@ -255,7 +255,11 @@ def test_migrations_accept_a_database_url_with_an_encoded_option() -> None:
     assert "(head)" in result.stdout
 
 
-def test_a_removed_setting_left_in_the_env_file_does_not_stop_startup(tmp_path: Path) -> None:
+def test_a_removed_setting_left_in_the_env_file_does_not_stop_startup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CI sets the build id in the environment, which takes priority over the file.
+    monkeypatch.delenv("FLOORREPLAY_BUILD_ID", raising=False)
     env_file = tmp_path / ".env"
     env_file.write_text("FLOORREPLAY_REPLAY_BUDGET_SECONDS=5\nFLOORREPLAY_BUILD_ID=from-file\n")
     assert Settings(_env_file=env_file).build_id == "from-file"
