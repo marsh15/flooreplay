@@ -1078,8 +1078,12 @@ function IncidentImportsForm({ owner }: { owner: boolean }) {
                         <Input
                           id="import-file"
                           type="file"
-                          required
+                          required={!file}
                           accept=".csv,.json,.jsonl"
+                          // Picking the same path again after an edit must count as a change.
+                          onClick={(event) => {
+                            event.currentTarget.value = ''
+                          }}
                           onChange={(event) => {
                             const next = event.target.files?.[0] ?? null
                             setFile(next)
@@ -1090,6 +1094,11 @@ function IncidentImportsForm({ owner }: { owner: boolean }) {
                         <p className="mt-1 text-xs text-muted-foreground">
                           UTF-8 · CSV, JSON, or JSONL · up to 10,000 rows and 2 MiB
                         </p>
+                        {file && (
+                          <p className="text-xs wrap-anywhere text-muted-foreground">
+                            Using {file.name}
+                          </p>
+                        )}
                         {fileError && (
                           <p role="alert" className="text-xs text-danger-foreground">
                             {fileError}

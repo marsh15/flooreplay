@@ -245,21 +245,24 @@ for (const item of profileCases) {
   })
 }
 
-test('a public workspace explains why imports require private access', async ({ page }) => {
+test('a signed-out visitor is told to sign in before filling in the import form', async ({
+  page,
+}) => {
   await page.route('**/api/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname
     if (path.endsWith('/imports/preview'))
       return route.fulfill({
-        status: 403,
-        json: { detail: 'PRIVATE_IMPORT_REQUIRED', code: 'PRIVATE_IMPORT_REQUIRED' },
+        status: 401,
+        json: { code: 'SIGN_IN_REQUIRED', message: 'Sign in as an invited reviewer' },
       })
     return route.fulfill({ status: 404, json: { detail: 'Unexpected imports request' } })
   })
 
   await page.goto('/imports')
+  await expect(page.getByText(/Sign in before you fill in this form/)).toBeVisible()
   await fillErpForm(page, 'lot_id,fabric_quality,colour,qty\nL-221,SJ180,NAVY,4000\n', 'qty')
   await page.getByRole('button', { name: 'Preview import' }).click()
-  await expect(page.getByText(/Imports require a private workspace/)).toBeVisible()
+  await expect(page.getByText('Sign in as an invited reviewer')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Publish import' })).toBeDisabled()
 })
 

@@ -26,17 +26,27 @@ from decisions.test_api import (
     seed_world,
     uid,
 )
-from decisions.worlds import AS_OF, ERP_ARTIFACT, lot_fact, order_fact, ready_world
+from decisions.worlds import (
+    AS_OF,
+    ERP_ARTIFACT,
+    QUALITY,
+    allocation_fact,
+    cover,
+    lot_fact,
+    order_fact,
+    qc_fact,
+    ready_world,
+)
 from flooreplay.api import app
 from flooreplay.db import session_scope
 from flooreplay.decisions import service
 from flooreplay.decisions.models import DecisionEvaluation, DecisionSourceArtifact
-from flooreplay.decisions.policy import DEFAULT_POLICY_V1, DEFAULT_POLICY_V2, policy_digest
+from flooreplay.decisions.policy import DEFAULT_POLICY_V1, DEFAULT_POLICY_V3, policy_digest
 from flooreplay.decisions.replay import replay
 from flooreplay.decisions.types import FactKind, Recommendation
 
 CUTOFF = "2026-03-02T09:00:00%2B00:00"
-DEFAULT_DIGEST = policy_digest(DEFAULT_POLICY_V2)
+DEFAULT_DIGEST = policy_digest(DEFAULT_POLICY_V3)
 
 
 def test_order_summaries_carry_the_order_request_and_latest_outcome() -> None:
@@ -56,6 +66,15 @@ def test_order_summaries_carry_the_order_request_and_latest_outcome() -> None:
     assert after["latest"]["outcome"] == "ACCEPT"
     assert after["latest"]["gate_state"] == "READY"
     assert after["latest"]["cutoff"].startswith("2026-03-02T09:00:00")
+    assert after["latest"]["outdated"] is False
+
+    with session_scope() as session:  # evidence learned after the evaluation's cutoff
+        later = datetime(2026, 3, 2, 10, tzinfo=UTC)
+        service.append_facts(session, [qc_fact("late-qc", "LOT-N1", valid_from=later, known_at=later)],
+                             workspace_id=ws, trusted_known_at=later)
+    [outdated] = owner.get(f"{ROUTE}/orders?workspace_id={ws}").json()["items"]
+    assert outdated["latest"]["outdated"] is True
+    assert outdated["latest"]["outcome"] == "ACCEPT"
 
 
 def test_decision_view_replays_without_storing_anything() -> None:
@@ -69,8 +88,8 @@ def test_decision_view_replays_without_storing_anything() -> None:
     assert view["settled"] is True
     assert view["policy"] == {
         "digest": DEFAULT_DIGEST,
-        "label": DEFAULT_POLICY_V2.label,
-        "engine_version": DEFAULT_POLICY_V2.engine_version,
+        "label": DEFAULT_POLICY_V3.label,
+        "engine_version": DEFAULT_POLICY_V3.engine_version,
     }
     assert view["gate"]["state"] == "READY"
     assert view["recommendation"]["outcome"] == "ACCEPT"
@@ -143,9 +162,9 @@ def test_timeline_keeps_old_material_and_uses_the_requested_policy(monkeypatch: 
     owner, _ = client_for("owner")
     ws = owner_workspace(owner)
     world = seed_world(ws)
-    line = DEFAULT_POLICY_V2.capacity.eligible_lines[0]
-    narrow = DEFAULT_POLICY_V2.model_copy(update={
-        "capacity": DEFAULT_POLICY_V2.capacity.model_copy(update={"eligible_lines": (line,)}),
+    line = DEFAULT_POLICY_V3.capacity.eligible_lines[0]
+    narrow = DEFAULT_POLICY_V3.model_copy(update={
+        "capacity": DEFAULT_POLICY_V3.capacity.model_copy(update={"eligible_lines": (line,)}),
     })
     at = KNOWN_AT + timedelta(minutes=30)
     bom = world.get("w-bom")
@@ -282,7 +301,7 @@ def test_policy_list_always_offers_the_default_and_names_the_adopted_one() -> No
     candidate = candidate_policy()
     run = owner.post(
         f"{ROUTE}/regression-runs?workspace_id={ws}",
-        json={"baseline": DEFAULT_POLICY_V2.model_dump(mode="json"), "candidate": candidate.model_dump(mode="json")},
+        json={"baseline": DEFAULT_POLICY_V3.model_dump(mode="json"), "candidate": candidate.model_dump(mode="json")},
     ).json()
     after_run = owner.get(f"{ROUTE}/policies?workspace_id={ws}").json()
     assert after_run["adopted"] == DEFAULT_DIGEST
@@ -305,9 +324,9 @@ def test_regression_run_views_name_each_case_and_the_engine_version() -> None:
     candidate = candidate_policy()
     run = owner.post(
         f"{ROUTE}/regression-runs?workspace_id={ws}",
-        json={"baseline": DEFAULT_POLICY_V2.model_dump(mode="json"), "candidate": candidate.model_dump(mode="json")},
+        json={"baseline": DEFAULT_POLICY_V3.model_dump(mode="json"), "candidate": candidate.model_dump(mode="json")},
     ).json()
-    assert run["engine_version"] == DEFAULT_POLICY_V2.engine_version
+    assert run["engine_version"] == DEFAULT_POLICY_V3.engine_version
     assert [(c["case_id"], c["title"]) for c in run["cases"]] == [(case_id, "ready case")]
 
     listed = owner.get(
@@ -396,6 +415,32 @@ def test_stored_coverage_lets_a_known_zero_colour_through_the_gate() -> None:
     assert evaluation["decision_digest"] == view["decision_digest"]
     repeat = owner.post(f"{ROUTE}/evaluate?workspace_id={ws}", json=evaluate_body())
     assert repeat.json()["id"] == evaluation["id"]
+
+
+def test_a_decision_that_used_an_older_export_for_allocations_can_be_reconstructed() -> None:
+    owner, _ = client_for("owner")
+    ws = owner_workspace(owner)
+    held = allocation_fact("held", "O9", "NAVY", "400", valid_from=AS_OF - timedelta(hours=4))
+    world = ready_world().with_facts(held)
+    with session_scope() as session:
+        for artifact_id, as_of, lists in (
+            (ERP_ARTIFACT, AS_OF, False), ("listing", AS_OF - timedelta(hours=2), True),
+        ):
+            declared = cover(QUALITY, as_of=as_of)[ERP_ARTIFACT].model_copy(update={"lists_allocations": lists})
+            session.add(DecisionSourceArtifact(
+                id=artifact_id, workspace_id=ws, profile="erp_fabric_stock", filename="stock.csv",
+                raw_bytes=b"lot,qty\nL1,10\n", raw_digest="sha256:" + "0" * 64, as_of=as_of,
+                known_at=KNOWN_AT, coverage=declared.model_dump(mode="json"), idempotency_key=uid(),
+                preview_digest="sha256:" + "1" * 64,
+            ))
+        session.flush()
+        service.append_facts(session, world.facts, workspace_id=ws, trusted_known_at=KNOWN_AT)
+
+    evaluation = owner.post(f"{ROUTE}/evaluate?workspace_id={ws}", json=evaluate_body()).json()
+    detail = owner.get(f"{ROUTE}/evaluations/{evaluation['id']}?workspace_id={ws}").json()
+    assert detail["reconstruction"]["matches"] is True
+    # Holding 400 kg for O9 would have left too little.
+    assert detail["reconstruction"]["result"]["recommendation"]["outcome"] == "ACCEPT"
 
 
 def test_recording_rejects_a_changed_replay_and_deduplicates_retries() -> None:

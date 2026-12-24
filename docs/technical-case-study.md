@@ -2,7 +2,7 @@
 
 A merchandiser at a knit-garment exporter in Tiruppur gets an urgent order and has a few hours to say yes or no. The answer depends on fabric stock, trims, sewing capacity, overtime and whether the order needs a director's sign-off. The evidence lives in an ERP export, a trims sheet, a shift sheet and messages from the dyeing house. These sources disagree and go out of date, and some of the notes are in Tamil.
 
-FloorReplay brings that evidence together, decides whether it can be trusted, does the arithmetic in the open, and recommends an outcome. A person records the final decision and a reason. Any past decision can be replayed exactly as it looked at the time it was made.
+FloorReplay brings that evidence together, decides whether it can be trusted, does the arithmetic in the open, and recommends an outcome. When a QC claim conflicts with a stock figure, a workspace member can record how much of the lot is usable, as a new fact. A person records the final decision and a reason. Any past decision can be replayed exactly as it looked at the time it was made.
 
 All data in the project is synthetic. No factory has used it, and no operational benefit is claimed. See [scope and limits](#scope-and-limits).
 
@@ -51,9 +51,9 @@ The demo's candidate policy fixes one case and regresses another, so a visitor c
 
 ## Where language models fit, and where they don't
 
-Notes in English, Tamil and Tanglish can be sent to an optional extraction pipeline (Anthropic, with an OpenAI adapter) that proposes structured signals. Deterministic checks verify each signal against the quoted source span, and anything that fails goes to a review queue. Replay imports no provider, and a test fails if any decision route calls one. A model can suggest evidence; it can never decide.
+An optional extraction pipeline (Anthropic, with an OpenAI adapter) can propose structured signals from notes in English, Tamil and Tanglish. It is a library with tests; no API route or command calls it yet. Deterministic checks verify each signal against the quoted source span, and anything that fails goes to a review queue. Replay imports no provider, and a test fails if any decision route calls one. A model can suggest evidence; it can never decide.
 
-The web app doesn't call extraction, and no model accuracy is claimed. A 100-note benchmark exists, but its labels are drafts that a Tamil speaker hasn't reviewed.
+No model accuracy is claimed. A 100-note benchmark exists, but its labels are drafts that a Tamil speaker hasn't reviewed.
 
 ## Hard problems found along the way
 
@@ -63,6 +63,7 @@ These came from reviews and failing tests rather than up-front design:
 - **A recorded decision attached to the wrong replay.** If evidence changed between rendering and submitting, the human decision could land on a different evaluation. The workbench now submits the decision digest it displayed, and the API rejects a mismatch. A retried submission reuses its idempotency key and gets back the original record instead of a duplicate.
 - **Saved links changing meaning after a policy was adopted.** Reopening an order after adoption replayed it under the new policy and hid the historical decision. Order links now carry the policy digest alongside the cutoff.
 - **Timezones in the timeline.** Keyboard scrubbing broke when the PostgreSQL session wasn't in UTC. The backend now emits UTC, the UI shows IST, and the integration suite has passed with an `Asia/Kolkata` session timezone.
+- **A delivery that never came.** Up to `decision-v2`, a fabric delivery due last month still counted as supply, and an order whose cutting date had passed could still be accepted, because nothing compared those dates with the decision day. `decision-v3` does. Fixing the old engine in place would have changed what stored decisions replay to, so the rules are versioned and the old ones still run.
 - **A container health check that never passed.** `wget localhost` resolved to IPv6 while nginx listened on IPv4. The check now targets `127.0.0.1`.
 
 ## How it is built and verified
@@ -74,7 +75,7 @@ These came from reviews and failing tests rather than up-front design:
 | Contract | OpenAPI exported from FastAPI, with TypeScript bindings generated from it. CI fails on drift |
 | Hosting | Vercel (frontend), Render (API), Neon (PostgreSQL) |
 
-Every push runs the [release workflow](../.github/workflows/verify.yml): Ruff, mypy, ESLint, dependency audits, a fresh migration with idempotent seeding twice, about 1,370 backend unit, property, integration and HTTP tests, the acceptance and rollback-drill script tests, a check that the generated contracts and demo bundles match, and 116 Playwright tests with axe accessibility scans. One Playwright spec drives the real API end to end: an anonymous visitor walks the demo, and a fresh owner records a decision and adopts a policy.
+Every pull request and push to main runs the [release workflow](../.github/workflows/verify.yml): Ruff, mypy, ESLint, dependency audits, a fresh migration with idempotent seeding twice, about 1,500 backend unit, property, integration and HTTP tests, the acceptance and rollback-drill script tests, a check that the generated contracts and demo bundles match, and about 140 Playwright tests with axe accessibility scans. One Playwright spec drives the real API end to end: an anonymous visitor walks the demo, and a fresh owner records a decision and adopts a policy.
 
 A separate script runs 25 hosted acceptance checks against the live deployment, including CORS and the anonymous write refusals. Dated receipts are kept in [`docs/evidence/`](evidence/).
 

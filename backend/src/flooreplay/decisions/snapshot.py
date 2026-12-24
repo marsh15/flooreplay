@@ -114,7 +114,7 @@ def _competing(known: list[Fact]) -> list[Finding]:
 
 
 def _fact_digest_body(fact: Fact) -> dict[str, object]:
-    return {
+    body: dict[str, object] = {
         "id": fact.id,
         "kind": fact.kind,
         "entity_key": fact.entity_key,
@@ -126,6 +126,9 @@ def _fact_digest_body(fact: Fact) -> dict[str, object]:
         "artifact_id": fact.artifact_id,
         "semantic": semantic_digest(fact),
     }
+    if fact.payload.get("lists_commitments"):  # absent when false, so earlier digests keep their value
+        body["lists_commitments"] = True
+    return body
 
 
 def snapshot_at(facts: Iterable[Fact], cutoff: Instant) -> Snapshot:

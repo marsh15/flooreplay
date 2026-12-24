@@ -2341,6 +2341,11 @@ export interface components {
             policy_digest: string;
             outcome: components["schemas"]["Recommendation"];
             gate_state: components["schemas"]["GateState"];
+            /**
+             * Outdated
+             * @description Evidence was added to the workspace, or another policy adopted, since this evaluation
+             */
+            outdated: boolean;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -2644,12 +2649,23 @@ export interface components {
              * Format: date-time
              */
             known_at: string;
+            /**
+             * Usable From
+             * Format: date-time
+             * @description First cutoff at which a replay with these facts can be saved
+             */
+            usable_from: string;
             /** Raw Digest */
             raw_digest: string;
             /** Preview Digest */
             preview_digest: string;
             /** Fact Ids */
             fact_ids: string[];
+            /**
+             * Repeated Qc
+             * @description Quality results left out because an earlier export already recorded them
+             */
+            repeated_qc: number;
             /** Pending Extraction */
             pending_extraction: components["schemas"]["PendingNote"][];
         };

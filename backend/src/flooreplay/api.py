@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator
 from sqlalchemy import select, text
+from sqlalchemy.exc import DataError
 
 from .ai_evaluation import review_claim
 from .ai_runs import capabilities as provider_capabilities
@@ -433,6 +434,21 @@ def create_app(mode: str | None = None) -> FastAPI:
                 code=exc.code, message=exc.message, trace_id=getattr(request.state, "request_id", str(uuid.uuid4()))
             ).model_dump(),
             headers=headers,
+        )
+
+    @app.exception_handler(DataError)
+    @app.exception_handler(UnicodeEncodeError)
+    async def unstorable_input_handler(request: Request, exc: Exception) -> JSONResponse:
+        """A NUL, half a surrogate pair or a number out of range: the request is wrong, not the service."""
+        request.state.failure_category = "INVALID_INPUT"
+        logger.warning("Request %s holds a value PostgreSQL cannot take (%s)", getattr(request.state, "request_id", "unrecorded"), type(exc).__name__)
+        return JSONResponse(
+            status_code=422,
+            content=ErrorEnvelope(
+                code="INVALID_INPUT",
+                message="The request contains a character or number that cannot be stored or searched for.",
+                trace_id=getattr(request.state, "request_id", str(uuid.uuid4())),
+            ).model_dump(),
         )
 
     @app.exception_handler(Exception)

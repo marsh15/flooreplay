@@ -20,20 +20,24 @@ export function FreshnessBadge({
   source,
   validFrom,
   cutoff,
-  gateState,
+  findingState,
 }: {
   factId: string
   source: string
   validFrom: string
   cutoff: string
-  gateState: GateState
+  /** The state of a gate finding that names this fact, if there is one. */
+  findingState?: GateState
 }) {
   const age = ageAtCutoff(validFrom, cutoff)
-  const tone = gateState === 'READY' ? 'success' : gateState === 'CONFLICTING' ? 'danger' : 'limit'
   return (
     <span className="inline-flex flex-wrap items-center gap-2 text-xs">
-      <StatusTag tone={tone}>Gate: {gateState}</StatusTag>
-      <span>
+      {findingState ? (
+        <StatusTag tone={findingState === 'CONFLICTING' ? 'danger' : 'limit'}>
+          {findingState}
+        </StatusTag>
+      ) : null}
+      <span className="min-w-0 wrap-anywhere">
         <span className="font-mono">{factId}</span> · {source} · observed {formatInstant(validFrom)}
         {age ? ` · ${age}` : ''}
       </span>

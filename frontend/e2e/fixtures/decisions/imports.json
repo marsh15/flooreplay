@@ -58,9 +58,11 @@
     "artifact_id": "artifact-001",
     "idempotent_replay": false,
     "known_at": "2026-10-22T04:31:00Z",
+    "usable_from": "2026-10-22T04:33:00Z",
     "raw_digest": "raw-001",
     "preview_digest": "preview-ready-001",
     "fact_ids": ["erp-fabric-stock:raw-001:2"],
+    "repeated_qc": 0,
     "pending_extraction": []
   }
 }

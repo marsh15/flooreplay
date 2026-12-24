@@ -9,7 +9,8 @@
       "latest": {
         "outcome": "ACCEPT",
         "gate_state": "READY",
-        "cutoff": "2026-10-22T05:30:00Z"
+        "cutoff": "2026-10-22T05:30:00Z",
+        "outdated": false
       }
     },
     {
@@ -21,7 +22,8 @@
       "latest": {
         "outcome": "NEEDS_REVIEW",
         "gate_state": "CONFLICTING",
-        "cutoff": "2026-10-22T05:30:00Z"
+        "cutoff": "2026-10-22T05:30:00Z",
+        "outdated": false
       }
     },
     {
@@ -33,7 +35,8 @@
       "latest": {
         "outcome": "ACCEPT_WITH_CONDITIONS",
         "gate_state": "READY",
-        "cutoff": "2026-10-22T05:30:00Z"
+        "cutoff": "2026-10-22T05:30:00Z",
+        "outdated": false
       }
     },
     {
@@ -45,7 +48,8 @@
       "latest": {
         "outcome": "NEEDS_REVIEW",
         "gate_state": "INCOMPLETE",
-        "cutoff": "2026-10-22T05:30:00Z"
+        "cutoff": "2026-10-22T05:30:00Z",
+        "outdated": false
       }
     }
   ]

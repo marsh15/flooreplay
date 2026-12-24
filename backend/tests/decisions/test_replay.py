@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from decisions.worlds import AS_OF, QUALITY, cover, lot_fact, qc_fact, ready_world, resolution_fact
-from flooreplay.decisions.policy import DEFAULT_POLICY_V1, DEFAULT_POLICY_V2
+from flooreplay.decisions.policy import DEFAULT_POLICY_V1, DEFAULT_POLICY_V3
 from flooreplay.decisions.replay import replay
 from flooreplay.decisions.types import ConstraintId, FactKind, Recommendation
 
@@ -16,7 +16,7 @@ def test_complete_export_retires_omitted_lot_even_after_an_unrelated_export():
         **cover(QUALITY, artifact_id="new-stock", as_of=observed),
         **cover("OTHER", artifact_id="other-stock", as_of=observed + timedelta(minutes=5)),
     }
-    result = replay(world.snapshot(), world.order_id, DEFAULT_POLICY_V2, coverage)
+    result = replay(world.snapshot(), world.order_id, DEFAULT_POLICY_V3, coverage)
     navy = next(r for r in result.constraints if r.constraint is ConstraintId.FABRIC and r.subject == "NAVY")
     assert navy.available is not None and navy.available.value == 0
     assert result.gate.coverage_used is not None and result.gate.coverage_used.artifact_id == "new-stock"
@@ -28,10 +28,10 @@ def test_qa_resolution_applies_only_to_the_lot_observation_it_reviewed():
     world = ready_world().with_facts(resolution_fact(
         "old-qa", "lot:LOT-N1", rule_id="qc", left_fact_id="w-lot-navy", right_fact_id="earlier-qc",
     ))
-    assert replay(world.snapshot(), world.order_id, DEFAULT_POLICY_V2, world.coverage).recommendation.outcome == Recommendation.ACCEPT
+    assert replay(world.snapshot(), world.order_id, DEFAULT_POLICY_V3, world.coverage).recommendation.outcome == Recommendation.ACCEPT
 
     world = world.with_facts(lot_fact("current-navy", "LOT-N1", "NAVY", "0", valid_from=AS_OF + timedelta(minutes=20)))
-    result = replay(world.snapshot(), world.order_id, DEFAULT_POLICY_V2, world.coverage)
+    result = replay(world.snapshot(), world.order_id, DEFAULT_POLICY_V3, world.coverage)
     navy = next(r for r in result.constraints if r.constraint is ConstraintId.FABRIC and r.subject == "NAVY")
     assert navy.available is not None and navy.available.value == 0
     assert "old-qa" not in navy.fact_ids

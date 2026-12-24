@@ -31,6 +31,9 @@ further one takes off what it withholds, `lot.qty - usable_qty`, so the order in
 given does not matter. An answer to a claim that was since replaced is dropped while an answer to
 a visible claim remains. `decision-v1` reads only the newest answer on the lot and subtracts no
 other claim; its stored results must keep reproducing.
+From `decision-v3` a `corrected` claim is subtracted like a confirmed one, because the reviewer
+changed the quantity and not the finding, and a delivery whose ETA is before the decision day is
+not counted: it is late, or already in the stock figure.
 Per-lot usable stock is not floored at zero, so an over-claim stays visible; the SAFETY base
 is floored at zero.
 
@@ -41,6 +44,8 @@ weighted average `sum(free x eff) / sum(free)` and `required = total_sam x sum(f
 sum(free x eff)`; otherwise it is `policy.capacity.default_efficiency_pct`. Weighting by free
 minutes (not raw available minutes) makes PASS iff `sum(free x eff) >= total_sam`, which is
 monotone in every line's minutes. A fact efficiency outside (0, 1] is NOT_EVALUATED.
+From `decision-v3` CAPACITY is NOT_EVALUATED when the standard schedule had to start cutting
+before the decision day: the policy cannot say whether a shorter schedule would still work.
 
 No database, clock or randomness is used here.
 """
@@ -78,9 +83,11 @@ from flooreplay.decisions.facts import (
 )
 from flooreplay.decisions.gate import GateResult
 from flooreplay.decisions.policy import (
-    CURRENT_ENGINE_VERSION,
+    DATED_SUPPLY_ENGINES,
+    STOCK_EXPORT_ENGINES,
     PolicyDocument,
     cut_date,
+    decision_day,
     sewing_days,
 )
 from flooreplay.decisions.snapshot import CurrentStatus, Snapshot, current, events
@@ -271,6 +278,7 @@ class _Evaluator:
         self.snapshot = snapshot
         self.order_id = order_id
         self.policy = policy
+        self.dated = policy.engine_version in DATED_SUPPLY_ENGINES
         self.gate_result = gate_result
         self.order_fact: Fact | None = None
         self.order: OrderRequestPayload | None = None
@@ -328,6 +336,10 @@ class _Evaluator:
             raise _Unevaluable(
                 f"the cut date for ship date {order.ship_date} is outside the calendar"
             ) from exc
+
+    def _overdue(self, eta: date) -> bool:
+        """A delivery due before the decision day is late, or already in the stock figure."""
+        return self.dated and eta < decision_day(self.snapshot.cutoff)
 
     def _before_cut(self, order: OrderRequestPayload, days: int) -> date:
         try:
@@ -446,14 +458,14 @@ class _Evaluator:
             if fact.source is not SourceProfile.REVIEW_QUEUE:
                 continue
             payload = _typed(fact, ResolutionPayload)
-            if self.policy.engine_version == CURRENT_ENGINE_VERSION and lot.id not in (
+            if self.policy.engine_version in STOCK_EXPORT_ENGINES and lot.id not in (
                 payload.left_fact_id, payload.right_fact_id
             ):
                 continue
             if payload.reviewer.strip() and "usable_qty" in payload.resolved_payload:
                 found.append((fact, payload))
         found.sort(key=lambda p: (p[0].known_at, p[0].id))
-        if self.policy.engine_version == CURRENT_ENGINE_VERSION:
+        if self.policy.engine_version in STOCK_EXPORT_ENGINES:
             newest = {
                 claim: answer
                 for answer in found
@@ -550,7 +562,11 @@ class _Evaluator:
                 continue
             value, note = _convert(item.qty, unit, factors, round_up=False, fact=fact, ids=ids)
             ids.add(fact.id)
-            if item.eta <= limit:
+            if self._overdue(item.eta):
+                late.append(
+                    f"{_term(value, note)} [{key} eta {item.eta} has passed; count it once it is in stock]"
+                )
+            elif item.eta <= limit:
                 calc.inbound += value
                 counted.append(_term(value, note))
             else:
@@ -642,10 +658,12 @@ class _Evaluator:
                     ids.add(qc.id)
                 continue
             if resolutions and (
-                self.policy.engine_version != CURRENT_ENGINE_VERSION or qc.id in cleared
+                self.policy.engine_version not in STOCK_EXPORT_ENGINES or qc.id in cleared
             ):
                 continue
-            if claim.review_state in (ReviewState.CHECKS_PASSED, ReviewState.CONFIRMED):
+            if claim.review_state in (ReviewState.CHECKS_PASSED, ReviewState.CONFIRMED) or (
+                self.dated and claim.review_state is ReviewState.CORRECTED
+            ):
                 deduction, deduction_note = _convert(
                     claim.qty, unit, factors, round_up=True, fact=qc, ids=ids
                 )
@@ -775,6 +793,8 @@ class _Evaluator:
             inbound = quantize_available(status.inbound_qty.value)
             if status.eta is None:
                 inbound_text = f"0 ({_t(inbound)} inbound has no eta)"
+            elif self._overdue(status.eta):
+                inbound_text = f"0 ({_t(inbound)} was due {status.eta}, which has passed)"
             elif status.eta <= limit:
                 counted = inbound
                 inbound_text = f"{_t(inbound)} (eta {status.eta} <= {limit})"
@@ -837,6 +857,13 @@ class _Evaluator:
             raise _Unevaluable(
                 f"the sewing window for ship date {order.ship_date} is outside the calendar"
             ) from exc
+        today = decision_day(self.snapshot.cutoff)
+        if self.dated and cut < today:
+            raise _Unevaluable(
+                f"to ship on {order.ship_date} cutting had to start by {cut}, before the decision "
+                f"day {today}; the standard schedule no longer fits",
+                (order_fact.id,),
+            )
         lines = params.eligible_lines
         day_texts = {d.isoformat() for d in days}
         ids = {order_fact.id, bom_fact.id}

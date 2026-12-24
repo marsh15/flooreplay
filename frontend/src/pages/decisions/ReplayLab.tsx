@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { PolicyDiff } from '@/components/decisions/PolicyDiff'
 import { RegressionTable } from '@/components/decisions/RegressionTable'
+import { RetryButton } from '@/components/decisions/RetryButton'
 import { WorkspacePicker } from '@/components/decisions/WorkspacePicker'
 import { refreshReplays } from '@/lib/decision-cache'
 import { useDecisionWorkspace } from '@/lib/decision-workspace'
@@ -52,7 +53,8 @@ function WorkspaceLab({ scope }: { scope: Scope }) {
   if (policies.isError)
     return (
       <Limits tone="danger" role="alert">
-        Policies are unavailable. Try again later.
+        <p className="mb-2">The policy list could not be loaded.</p>
+        <RetryButton onRetry={() => policies.refetch()}>Retry policies</RetryButton>
       </Limits>
     )
   const { adopted, policies: all } = policies.data
@@ -164,11 +166,18 @@ function CandidateRun({
   })
   const run = start.isPending ? null : stored.data
   const regressions = run?.cases.filter((item) => item.classification === 'REGRESSION') ?? []
+  // Why Adopt is unavailable for the run on screen, when an acknowledgement would not change it.
+  const blocked = !run
+    ? ''
+    : !run.complete
+      ? 'This run is incomplete. Run the comparison again.'
+      : run.baseline_digest !== adopted || run.engine_version !== candidate.engine_version
+        ? 'This run compared against an earlier policy or engine. Run the comparison again.'
+        : ''
   const adoptable = Boolean(
-    run?.complete &&
+    run &&
+    !blocked &&
     run.policy_digest === candidate.digest &&
-    run.baseline_digest === adopted &&
-    run.engine_version === candidate.engine_version &&
     regressions.every((item) => acknowledgements[item.case_id]?.trim()),
   )
   const incomplete = 'Run is incomplete; adoption stays disabled.'
@@ -203,11 +212,16 @@ function CandidateRun({
       { run_id: runId, acknowledgements },
       {
         onError: (error) => {
-          if (error instanceof ApiError && error.code === 'BASELINE_CHANGED') {
+          if (error instanceof ApiError && error.status === 409) {
+            // The run is out of date or already used: the answer says which, and a retry cannot help.
             onNotice(error.message)
             void client.invalidateQueries({ queryKey: ['decisions', 'policies', ...scope] })
           } else if (error instanceof ApiError && error.status === 403) {
             onNotice('Only an owner can adopt a policy.')
+          } else if (error instanceof ApiError && [401, 404].includes(error.status)) {
+            onNotice(
+              'Adopting a policy needs a signed-in owner of a private workspace. The public demo is read-only.',
+            )
           } else {
             onNotice('Policy adoption failed. Review the acknowledgements and retry.')
           }
@@ -223,7 +237,12 @@ function CandidateRun({
         detail="Parameter changes between the adopted and candidate digests."
       >
         {diff.isPending ? <p role="status">Loading policy changes…</p> : null}
-        {diff.isError ? <p role="alert">Policy changes are unavailable.</p> : null}
+        {diff.isError ? (
+          <Limits tone="danger" role="alert">
+            <p className="mb-2">The policy changes could not be loaded.</p>
+            <RetryButton onRetry={() => diff.refetch()}>Retry policy changes</RetryButton>
+          </Limits>
+        ) : null}
         {diff.data ? <PolicyDiff changes={diff.data.changes} /> : null}
       </Section>
       <Section
@@ -252,6 +271,16 @@ function CandidateRun({
             The regression run failed.
           </Limits>
         ) : null}
+        {start.isPending || stored.data ? null : stored.isPending ? (
+          <p role="status">Looking for a stored run…</p>
+        ) : stored.isError ? (
+          <Limits tone="danger" role="alert">
+            <p className="mb-2">The stored run could not be loaded.</p>
+            <RetryButton onRetry={() => stored.refetch()}>Retry stored run</RetryButton>
+          </Limits>
+        ) : (
+          <p role="status">No stored run compares this candidate yet.</p>
+        )}
         {run ? <RegressionTable run={run} /> : null}
       </Section>
       <Section
@@ -285,6 +314,7 @@ function CandidateRun({
         >
           {adopt.isPending ? 'Adopting…' : 'Adopt policy'}
         </Button>
+        {blocked ? <p className="text-sm text-muted-foreground">{blocked}</p> : null}
         {message ? <p role="status">{message}</p> : null}
       </Section>
     </>

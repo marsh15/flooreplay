@@ -6618,6 +6618,11 @@
           },
           "gate_state": {
             "$ref": "#/components/schemas/GateState"
+          },
+          "outdated": {
+            "type": "boolean",
+            "title": "Outdated",
+            "description": "Evidence was added to the workspace, or another policy adopted, since this evaluation"
           }
         },
         "type": "object",
@@ -6626,7 +6631,8 @@
           "cutoff",
           "policy_digest",
           "outcome",
-          "gate_state"
+          "gate_state",
+          "outdated"
         ],
         "title": "LatestOutcome"
       },
@@ -7421,6 +7427,12 @@
             "format": "date-time",
             "title": "Known At"
           },
+          "usable_from": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Usable From",
+            "description": "First cutoff at which a replay with these facts can be saved"
+          },
           "raw_digest": {
             "type": "string",
             "title": "Raw Digest"
@@ -7436,6 +7448,11 @@
             "type": "array",
             "title": "Fact Ids"
           },
+          "repeated_qc": {
+            "type": "integer",
+            "title": "Repeated Qc",
+            "description": "Quality results left out because an earlier export already recorded them"
+          },
           "pending_extraction": {
             "items": {
               "$ref": "#/components/schemas/PendingNote"
@@ -7449,9 +7466,11 @@
           "artifact_id",
           "idempotent_replay",
           "known_at",
+          "usable_from",
           "raw_digest",
           "preview_digest",
           "fact_ids",
+          "repeated_qc",
           "pending_extraction"
         ],
         "title": "PublishView"

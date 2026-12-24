@@ -60,7 +60,7 @@ export async function listOrders(): Promise<OrdersResponse> {
       buyer: item.buyer ?? NOT_RECORDED,
       style_id: item.style_id ?? NOT_RECORDED,
       ship_date: item.ship_date ?? NOT_RECORDED,
-      total_qty: item.total_qty ?? NOT_RECORDED,
+      total_qty: item.total_qty ?? null,
       latest: item.latest
         ? {
             evaluation_id: item.latest.evaluation_id,
@@ -68,6 +68,7 @@ export async function listOrders(): Promise<OrdersResponse> {
             gate_state: item.latest.gate_state,
             cutoff: item.latest.cutoff,
             policy_digest: item.latest.policy_digest,
+            outdated: item.latest.outdated,
           }
         : null,
     })),
@@ -317,5 +318,10 @@ export async function publishImport(prepared: PreparedImport): Promise<ImportPub
     idempotency_key: prepared.idempotencyKey,
   }
   const raw = await post<Schemas['PublishView']>('/imports/publish', body, prepared.workspace)
-  return { artifact_id: raw.artifact_id, facts_created: raw.fact_ids.length }
+  return {
+    artifact_id: raw.artifact_id,
+    facts_created: raw.fact_ids.length,
+    repeated_qc: raw.repeated_qc,
+    usable_from: raw.usable_from,
+  }
 }

@@ -52,11 +52,11 @@ Rules:
 ### 2026-10-21 CAPACITY efficiency rule made precise (T8)
 
 - Date: 2026-10-21
-- Source interview id: none. No interview has happened; this is a T8 implementation decision that makes an ambiguous PLAN.md sentence exact. It is not a practitioner finding and the owner has not yet reviewed it.
+- Source interview id: none. No interview has happened; this is a T8 implementation decision that makes an ambiguous PLAN.md sentence exact. It is not a practitioner finding.
 - What changed: before, PLAN.md said "efficiency is taken from the line fact or falls back to `default_efficiency_pct`", which does not say what to do when only some line-day facts carry `efficiency_pct`, or how several are combined. After: if EVERY eligible line-day fact in the sewing window gives `efficiency_pct`, efficiency is the weighted average `Σ(free × eff) / Σ free`, where `free = max(0, available_minutes − committed_minutes of other orders)` for that line-day, and `required = total_sam × Σ free / Σ(free × eff)`. If any line-day fact lacks `efficiency_pct` (or the free minutes are all zero) the single `default_efficiency_pct` is used for the whole order. A fact efficiency outside (0, 1] makes CAPACITY NOT_EVALUATED. The weights are free minutes, not raw available minutes, so that PASS holds exactly when `Σ(free × eff) >= total_sam`; that is monotone in every line's minutes, which the plan's monotonicity property needs.
 - PLAN.md section: "Constraints", CAPACITY (not edited; this entry is the pending change until the week-1 freeze).
 - Affected tasks / tests: T8 (`decisions/constraints.py`, `tests/decisions/test_constraints.py`: `test_efficiency_is_the_free_minute_weighted_average_when_every_line_day_gives_it`, `test_efficiency_weights_are_free_minutes_after_commitments`, the CAPACITY monotonicity property); T9 and the demo cases if a case supplies `efficiency_pct`.
-- Decided by: owner to confirm (implemented provisionally in T8).
+- Decided by: owner, confirmed 2026-12-24 (implemented provisionally in T8).
 
 ### 2026-12-22 Reviewed answers to several QC claims on one lot add up
 
@@ -67,3 +67,30 @@ Rules:
 - PLAN.md section: "Constraints", FABRIC usable stock (not edited).
 - Affected tasks / tests: T8 (`decisions/constraints.py`, `test_answers_to_two_claims_add_up_in_either_order`).
 - Decided by: owner, confirmed 2026-12-23.
+
+### 2026-12-23 `decision-v3`: supply and the schedule are judged on the decision day
+
+- Date: 2026-12-23
+- Source interview id: none. Found by the completion audit; it is not a practitioner finding.
+- What changed: `decision-v2` accepted orders on evidence that no longer supported them. The "decision day" is the factory's calendar date (IST) at the cutoff.
+  - Before, a fabric or trims delivery counted whenever its ETA was on or before the arrival limit, including one that was already overdue. After, an ETA before the decision day is not counted: the delivery is late, or already in the stock figure.
+  - Before, the age of deliveries, allocations and line commitments was never checked. After, the ones the calculation counts must be within the freshness limit of their source (72 h, 24 h and 24 h by default), or the gate is STALE. The order's own allocations and commitments are not counted, so their age does not matter.
+  - Before, nothing compared the schedule with the decision day, so an order could be accepted after its ship date. After, if cutting had to start before the decision day, CAPACITY is NOT_EVALUATED and the outcome is NEEDS_REVIEW. The policy does not say whether a shorter schedule could work, so a person decides.
+  - Before, an allocation stayed committed after a newer stock export stopped listing it. After, a newer export for the quality that has allocation columns releases what it omits. An export without those columns releases nothing, and does not bring back one already released.
+  - Before, a line commitment stayed after a newer shift-capacity export dropped it. After, a newer row for the same line and day releases it if that export has commitment columns. If those columns are mapped but empty, every older commitment on the export's lines and days is released, so an export from one team must list the commitments of all of them.
+  - Before, a QC claim whose quantity a reviewer corrected was ignored, which made the whole lot usable. After, it counts like a confirmed claim.
+- Engine version: new, `decision-v3`. `decision-v1` and `decision-v2` are unchanged: 818 digests over the demo cases and 400 generated situations were identical before and after, and `test_stored_decisions_of_earlier_engines_keep_their_digests` pins one of each. An adopted policy keeps its parameters and runs on the current engine, as it did for `decision-v2`, so a workspace needs a new comparison before it can adopt another candidate.
+- PLAN.md section: "Constraints" (FABRIC, TRIMS, CAPACITY) and "ContextGate" (not edited).
+- Affected tasks / tests: T7, T8, T9 (`decisions/gate.py`, `constraints.py`, `replay.py`, `policy.py`, `tests/decisions/test_dated_supply.py`).
+- Decided by: owner, confirmed 2026-12-24.
+
+### 2026-12-23 Imports: allocations over several lots, and repeated supplier results
+
+- Date: 2026-12-23
+- Source interview id: none. Found by the completion audit; it is not a practitioner finding.
+- What changed: two import rules. The engine is not involved, and facts already stored are not changed.
+  - Before, two rows allocating one order from two lots counted once if the quantities were equal and were refused if they differed. After, the parts are added up: 150 kg from each of two lots is 300 kg. The same lot repeated with the same quantity still counts once; with different quantities the file is refused, whatever the total comes to; so is an order allocated in two units.
+  - Before, a supplier quality result that appeared again in a later export was a second claim and was deducted twice. After, a result with the same delivery reference, lot, issue and quantity is recorded once, and the publish answer says how many were left out.
+- PLAN.md section: "Sources" (not edited).
+- Affected tasks / tests: T15, T16 (`decisions/imports.py`, `publish.py`, `test_imports_profiles.py`, `test_publish.py`).
+- Decided by: owner, confirmed 2026-12-24.

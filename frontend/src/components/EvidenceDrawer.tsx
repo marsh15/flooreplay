@@ -15,6 +15,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, type EvidenceRef } from '@/lib/api'
 import { formatInstant } from '@/lib/status'
+import { useReturnFocus } from '@/lib/useReturnFocus'
 import { Mono } from '@/components/status'
 import { Button } from '@/components/ui/button'
 import {
@@ -55,6 +56,7 @@ export function EvidenceDrawer({
     enabled: open && evidence !== null && evidence.snapshot_id !== 'event',
   })
 
+  const onCloseAutoFocus = useReturnFocus(open)
   const isEvent = evidence?.snapshot_id === 'event'
   const rowsKey = data ? ROW_KEYS[data.kind] : undefined
   const rows = data && rowsKey ? ((data.payload[rowsKey] as Record<string, unknown>[]) ?? []) : []
@@ -62,7 +64,10 @@ export function EvidenceDrawer({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
+      <SheetContent
+        className="w-full overflow-y-auto sm:max-w-2xl"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <SheetHeader className="border-b p-6 pr-16">
           <SheetTitle className="break-all font-mono text-sm">
             {evidence ? evidence.snapshot_id : ''}

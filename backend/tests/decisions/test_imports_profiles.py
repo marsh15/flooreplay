@@ -116,6 +116,71 @@ def test_rows_that_contradict_each_other_are_blocked_and_repeats_are_not():
     assert repeated.status == "READY", repeated.problems
 
 
+def _allocations(*rows: str, header: bytes = ERP_HEADER):
+    result = _preview(0, header + "".join(f"{row}\n" for row in rows).encode())
+    return result, [fact.payload for fact in result.facts if fact.kind.value == "fabric_allocation"]
+
+
+@pytest.mark.parametrize("second", ["150", "151"])
+def test_an_order_allocated_from_two_lots_holds_the_total(second):
+    result, payloads = _allocations(
+        "L-1,500,kg,SJ180,NAVY,PO-1,150", f"L-2,500,kg,SJ180,NAVY,PO-1,{second}", "L-3,500,kg,SJ180,NAVY,PO-2,5",
+    )
+    assert result.status == "READY", result.problems
+    assert [(p["qty"]["value"], p.get("raw_text")) for p in payloads] == [
+        (str(150 + int(second)), "Total of rows 2, 3"), ("5", None),
+    ]
+    assert all(validate_fact(fact) == fact for fact in result.facts)
+
+
+def test_a_repeated_lot_row_is_counted_once_and_a_different_one_is_blocked():
+    _, repeated = _allocations("L-1,500,kg,SJ180,NAVY,PO-1,150", "L-1,500,kg,SJ180,NAVY,PO-1,150")
+    assert [p["qty"]["value"] for p in repeated] == ["150"]
+    contradiction, _ = _allocations("L-1,500,kg,SJ180,NAVY,PO-1,150", "L-1,500,kg,SJ180,NAVY,PO-1,90")
+    assert [(p.row, p.code) for p in contradiction.problems] == [(3, "contradictory_rows")]
+
+
+def test_a_total_that_equals_a_contradicting_row_does_not_hide_it():
+    # 20 + 130 = 150, the figure of the row that contradicts the first one.
+    result, _ = _allocations(
+        "L-1,300,kg,SJ180,NAVY,PO-1,20", "L-1,300,kg,SJ180,NAVY,PO-1,150", "L-2,100,kg,SJ180,NAVY,PO-1,130",
+    )
+    assert result.status == "BLOCKED"
+    assert [(p.row, p.code) for p in result.problems] == [(3, "contradictory_rows")]
+
+
+def test_an_unrelated_bad_row_does_not_make_two_lots_contradict():
+    result, _ = _allocations(
+        "L-1,500,kg,SJ180,NAVY,PO-1,100", "L-2,500,kg,SJ180,NAVY,PO-1,150", "L-3,many,kg,SJ180,NAVY,,",
+    )
+    assert [p.row for p in result.problems] == [4]
+
+
+def test_capacity_rows_record_whether_the_export_lists_commitments():
+    raw = b"line,day,minutes,order,taken\nL1,2026-10-26,480,,\n"
+    mapping = {"line_id": "line", "date": "day", "available_minutes": "minutes"}
+    listing = {**mapping, "commitment_order_id": "order", "committed_minutes": "taken"}
+    for columns, expected in ((mapping, False), (listing, True)):
+        result = preview_import(raw, filename="shift.csv", profile="shift-capacity", column_mapping=columns,
+                                as_of=AS_OF, units={"available_minutes": "minutes", "committed_minutes": "minutes"})
+        assert result.status == "READY", result.problems
+        assert [fact.payload["lists_commitments"] for fact in result.facts] == [expected]
+
+
+def test_allocations_of_one_order_in_two_units_are_blocked():
+    result, _ = _allocations("L-1,500,kg,SJ180,NAVY,PO-1,150", "L-2,900,m,SJ180,NAVY,PO-1,150")
+    assert [(p.row, p.code) for p in result.problems] == [(3, "mixed_allocation_units")]
+
+
+def test_the_export_records_whether_it_lists_allocations():
+    raw = ERP_HEADER + b"L-1,10,kg,SJ180,NAVY,,\n"
+    assert _preview(0, raw).coverage.lists_allocations is True
+    mapping = {key: value for key, value in CASES[0][2].items() if not key.startswith("allocation")}
+    bare = preview_import(raw, filename="stock.csv", profile="erp-fabric-stock", column_mapping=mapping,
+                          as_of=AS_OF, coverage_qualities=["SJ180"])
+    assert bare.coverage.lists_allocations is False
+
+
 def test_two_different_qc_results_for_one_lot_are_separate_events():
     raw = (
         b"ref,qty,unit,quality,colour,eta,supplier,qc_issue,qc_qty,lot_id\n"

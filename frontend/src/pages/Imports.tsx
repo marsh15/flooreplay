@@ -145,6 +145,7 @@ export function ImportsPage() {
 
   function onFileSelected(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
+    event.target.value = '' // so picking the same path again after an edit counts as a change
     if (!file) return
     if (file.size > 1024 * 1024) {
       setUploadError(`"${file.name}" exceeds the 1 MiB limit.`)

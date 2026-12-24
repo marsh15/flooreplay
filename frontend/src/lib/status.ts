@@ -3,19 +3,21 @@
  * Factory-local time formatting for Asia/Kolkata per the pinned timezone.
  */
 
-import type { DomainOutcome, Issue, Verdict } from '@/lib/api'
+import type { DomainOutcome, Verdict } from '@/lib/api'
 
 const FACTORY_TZ = 'Asia/Kolkata'
 
-export function formatInstant(iso: string): string {
+export function formatInstant(iso: string, seconds = false): string {
   const date = new Date(iso)
   return new Intl.DateTimeFormat('en-IN', {
     timeZone: FACTORY_TZ,
     weekday: 'short',
     day: '2-digit',
     month: 'short',
+    year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    second: seconds ? '2-digit' : undefined,
     hour12: false,
     timeZoneName: 'short',
   }).format(date)
@@ -96,12 +98,4 @@ export const VERDICT_META: Record<Verdict, { label: string }> = {
   PASS: { label: 'Pass' },
   FAIL: { label: 'Fail' },
   NOT_EVALUATED: { label: 'Not evaluated' },
-}
-
-export function issueSubject(issue: Issue): string {
-  return issue.subject ? ` · ${issue.subject}` : ''
-}
-
-export function isRejectedOutcome(outcome: DomainOutcome | null): boolean {
-  return outcome === 'REJECTED_BY_CONSTRAINT'
 }

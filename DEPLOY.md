@@ -12,6 +12,8 @@ docker compose up --build --wait
 
 Open `http://localhost:5174`. The API is at `http://localhost:8001/api/v1`, and PostgreSQL is exposed only on loopback port 5434. These ports avoid the existing development servers. `FLOORREPLAY_DB_PORT`, `FLOORREPLAY_API_PORT`, and `FLOORREPLAY_FRONTEND_PORT` override them. Compose migrates and seeds before serving traffic. Migration, seeding and startup make no generation or embedding requests.
 
+Compose tells the API to read the visitor's address from `X-Real-IP`, which its nginx sets, so sign-in and replay limits count per visitor (`FLOORREPLAY_CLIENT_IP_HEADER`). If you put another proxy or a TLS terminator in front, nginx sees that proxy's address and all visitors share one limit; configure nginx's real-IP module for the proxy first.
+
 Create individual accounts with the prompted password:
 
 ```sh
@@ -46,9 +48,9 @@ uv run pytest
 uv run python -m flooreplay dataset-verify
 ```
 
-The integration harness refuses database names that do not end in `_test`. It defaults to the independently provisioned development test database on port 5433; set the override above when using Compose. The test profile uses trust authentication on a loopback-only disposable service and stores no application credentials.
+The integration harness refuses database names that do not end in `_test`. It defaults to the independently provisioned development test database on port 5433; set the override above when using Compose. `FLOORREPLAY_TEST_DB_PORT` moves the test database off port 5435. The test profile uses trust authentication on a loopback-only disposable service and stores no application credentials.
 
-For browser tests, create an owner in this test database, start the API on port 8000, and run Playwright with `E2E_USERNAME` and `E2E_PASSWORD` set. The browser session token stays in memory. Playwright starts Vite on port 5173. Use the fresh test account, not an owner account from the working database.
+For browser tests, create an owner in this test database, start the API on port 8000, load the demo into its private workspace with `uv run python -m flooreplay decisions-demo --owner OWNER`, and run Playwright with `E2E_USERNAME`, `E2E_PASSWORD` and `E2E_PRIVATE_SANDBOX=1` set. Without the last one, the test that records a decision and adopts a policy is skipped. The browser session token stays in memory. Playwright starts Vite on port 5173. Use the fresh test account, not an owner account from the working database.
 
 The GitHub Actions workflow repeats lint, type and build checks, fresh migration, two seed runs, backend integration tests, dataset validation, generated API and report consistency, dependency audits, and browser tests. It runs without provider keys. Configure branch protection in the hosting repository.
 

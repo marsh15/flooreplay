@@ -14,6 +14,10 @@ Freshness. The limit for a fact comes from the *kind* (`NATIVE_SOURCE`), never f
 lot. Every observation is aged by `valid_from` against the cutoff, inclusive. Only a
 `resolution` (a decision, not an observation) is exempt.
 
+From `decision-v3` that also covers supply and commitments the calculation counts: a delivery
+due from the decision day up to the arrival limit, and other orders' allocations and line
+commitments. Earlier engines left those unaged, and their stored results must keep reproducing.
+
 Artifact coverage is passed explicitly: `coverage` maps an artifact id to a `CoverageDecl`
 (profile, as_of, qualities). Only the newest `erp_fabric_stock` declaration (by as_of, ties
 broken by the greatest artifact id) is used: an older export never makes a quality covered.
@@ -31,7 +35,7 @@ visible fact with its own interval.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Final
 
 from pydantic import field_validator
@@ -47,7 +51,14 @@ from flooreplay.decisions.facts import (
     ResolutionPayload,
     parse_payload,
 )
-from flooreplay.decisions.policy import ConflictRule, PolicyDocument, sewing_days
+from flooreplay.decisions.policy import (
+    DATED_SUPPLY_ENGINES,
+    ConflictRule,
+    PolicyDocument,
+    cut_date,
+    decision_day,
+    sewing_days,
+)
 from flooreplay.decisions.snapshot import (
     COMPETING_REPLACEMENT,
     INVALID_PAYLOAD,
@@ -134,6 +145,7 @@ class CoverageDecl(FrozenModel):
     profile: SourceProfile
     as_of: Instant
     qualities: frozenset[str]
+    lists_allocations: bool = False  # the export had allocation columns, so an omitted one is released
 
     @field_validator("qualities", mode="before")
     @classmethod
@@ -196,6 +208,7 @@ class _Gate:
     ) -> None:
         self.snapshot = snapshot
         self.policy = policy
+        self.dated = policy.engine_version in DATED_SUPPLY_ENGINES
         self.used = newest_erp_coverage(coverage, snapshot.cutoff)
         self.findings: list[GateFinding] = []
         self.relevant: set[str] = set()
@@ -299,7 +312,7 @@ class _Gate:
                 bom = _typed(bom_fact, BomPayload)
                 self.quality = bom.fabric_quality
                 self.trim_ids = {t.trim_id for t in bom.trims}
-                self.fabric(bom, sorted(self.colours))
+                self.fabric(bom, sorted(self.colours), order.ship_date)
                 for trim in bom.trims:
                     key = f"trim:{order.style_id}:{trim.trim_id}"
                     self.require(FactKind.TRIM_STATUS, key, TRIM_STATUS_MISSING, "trim status")
@@ -311,7 +324,7 @@ class _Gate:
 
     # -- fabric --------------------------------------------------------------
 
-    def fabric(self, bom: BomPayload, colours: list[str]) -> None:
+    def fabric(self, bom: BomPayload, colours: list[str], ship_date: date) -> None:
         quality = bom.fabric_quality
         bom_unit = bom.consumption_per_pc.unit
         wanted = set(colours)
@@ -372,7 +385,13 @@ class _Gate:
             if kind is FactKind.FABRIC_INBOUND:
                 inbound = _typed(result.fact, FabricInboundPayload)
                 colour, unit = inbound.colour, inbound.qty.unit
+                if self.dated and (inbound.fabric_quality != quality or colour not in wanted):
+                    continue  # the latest update moved the delivery to other fabric
+                if self.dated and self.delivery_counts(inbound.eta, ship_date):
+                    self.fresh_check(result.fact)
             else:
+                if self.dated and key.split(":")[1] != self.order_id:
+                    self.fresh_check(result.fact)
                 colour, unit = key.split(":")[3], _typed(result.fact, FabricAllocationPayload).qty.unit
             if unit != bom_unit and not has_factors.get(colour, False):
                 self.unit_gap(key, result.fact, f"{kind.value} is in {unit.value}", bom_unit.value)
@@ -381,6 +400,16 @@ class _Gate:
                 unit = _typed(qc, FabricQcPayload).qty.unit
                 if unit != bom_unit and not has_factors[lot_colour[key]]:
                     self.unit_gap(key, qc, f"QC claim is in {unit.value}", bom_unit.value)
+
+    def delivery_counts(self, eta: date, ship_date: date) -> bool:
+        """FABRIC adds a delivery due from the decision day up to its arrival limit."""
+        try:
+            limit = cut_date(self.policy.capacity, ship_date) - timedelta(
+                days=self.policy.fabric.inbound_buffer_days
+            )
+        except OverflowError:
+            return False  # capacity() reports the impossible window
+        return decision_day(self.snapshot.cutoff) <= eta <= limit
 
     def unit_gap(self, key: str, fact: Fact, what: str, bom_unit: str) -> None:
         self.add(
@@ -449,6 +478,12 @@ class _Gate:
             if len(parts) == 4 and parts[2] in lines and parts[3] in self.window:
                 self.relevant.add(fact.entity_key)
                 self.optional_observations.add((FactKind.LINE_COMMITMENT, fact.entity_key))
+        if self.dated:
+            for kind, key in sorted(self.optional_observations, key=lambda p: (p[0].value, p[1])):
+                if kind is FactKind.LINE_COMMITMENT and key.split(":")[1] != self.order_id:
+                    commitment = current(self.snapshot, kind, key).fact
+                    if commitment is not None:
+                        self.fresh_check(commitment)
 
     # -- competing replacements and excluded facts -------------------------------
 

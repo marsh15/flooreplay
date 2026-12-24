@@ -10,14 +10,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="FLOORREPLAY_", env_file=".env", allow_inf_nan=False)
+    # A key of a removed setting may still be in someone's .env; it must not stop the API starting.
+    model_config = SettingsConfigDict(
+        env_prefix="FLOORREPLAY_", env_file=".env", allow_inf_nan=False, extra="ignore"
+    )
 
     database_url: str = "postgresql+psycopg://localhost:5433/flooreplay"
     mode: Literal["local", "public"] = "local"
     build_id: str = "dev"
-    replay_budget_seconds: float = Field(default=10.0, gt=0)
     suite_budget_seconds: float = Field(default=30.0, gt=0)
-    max_concurrent_executions: int = Field(default=2, ge=1)
     openai_api_key: str = ""
     openai_generation_model: str = "gpt-4.1-mini-2025-04-14"
     openai_embedding_model: str = "text-embedding-3-small"

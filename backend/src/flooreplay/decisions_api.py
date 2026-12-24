@@ -34,7 +34,7 @@ from .decisions.models import (
 )
 from .decisions.policy import (
     CURRENT_ENGINE_VERSION,
-    DEFAULT_POLICY_V2,
+    DEFAULT_POLICY_V3,
     PolicyDocument,
     parameter_diff,
     policy_digest,
@@ -489,7 +489,7 @@ def install_decisions_routes(app: FastAPI, limit_public_execution: Callable[[Req
                 for row in service.list_stored_policies(session, ws)
             ]
             active = service.adopted_policy(session, ws)
-            for policy in (DEFAULT_POLICY_V2, active):
+            for policy in (DEFAULT_POLICY_V3, active):
                 digest = policy_digest(policy)
                 if all(item.policy_digest != digest for item in items):
                     items.insert(0, StoredPolicyView(

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { Limits, PageHeader, Section, StatusTag } from '@/components/board'
+import { useAuth } from '@/components/Auth'
 import { WorkspacePicker } from '@/components/decisions/WorkspacePicker'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,10 +16,10 @@ import {
 } from '@/components/ui/table'
 import { previewImport, publishImport } from '@/lib/decisions'
 import { refreshReplays } from '@/lib/decision-cache'
-import { useDecisionWorkspace } from '@/lib/decision-workspace'
-import type { ImportPreview, ImportProfile } from '@/lib/decisions-types'
+import { DEMO_WORKSPACE, useDecisionWorkspace } from '@/lib/decision-workspace'
+import type { ImportPreview, ImportProfile, ImportPublishResult } from '@/lib/decisions-types'
 import { ApiError } from '@/lib/http'
-import { formatInstant } from '@/lib/status'
+import { formatClock, formatInstant } from '@/lib/status'
 
 const PREVIEW_ROWS = 100
 /** Any quantity profile can carry its unit in a column instead of one unit for the whole file. */
@@ -172,6 +173,19 @@ function failure(error: Error | null, fallback: string) {
     : error.message
 }
 
+function publishedMessage({
+  facts_created,
+  repeated_qc,
+  usable_from,
+  artifact_id,
+}: ImportPublishResult) {
+  const parts = [`${facts_created} facts published`]
+  if (facts_created) parts.push(`replays include them from ${formatClock(usable_from, true)} IST`)
+  if (repeated_qc)
+    parts.push(`${repeated_qc} quality results were already recorded and are not counted twice`)
+  return `${parts.join(' · ')} · artifact ${artifact_id}`
+}
+
 function statusTone(status: ImportPreview['status']) {
   return status === 'READY' ? 'success' : 'danger'
 }
@@ -185,9 +199,13 @@ export function DecisionImports() {
   const [asOf, setAsOf] = useState('')
   const [unit, setUnit] = useState('')
   const [coverageQualities, setCoverageQualities] = useState('')
+  const { user } = useAuth()
   const workspace = useDecisionWorkspace()
   const client = useQueryClient()
-  const previewMutation = useMutation({ mutationFn: previewImport })
+  const previewMutation = useMutation({
+    mutationFn: ({ input }: { input: Parameters<typeof previewImport>[0]; workspace: string }) =>
+      previewImport(input),
+  })
   const publishMutation = useMutation({
     mutationFn: publishImport,
     onSuccess: () => refreshReplays(client),
@@ -205,12 +223,16 @@ export function DecisionImports() {
   const prepared = previewMutation.data?.workspace === workspace ? previewMutation.data : undefined
   const preview = prepared?.preview
   const published = prepared ? publishMutation.data : undefined
+  const previewError =
+    previewMutation.variables?.workspace === workspace ? previewMutation.error : null
+  const publishError =
+    publishMutation.variables?.workspace === workspace ? publishMutation.error : null
   const message = unreadable
     ? 'The CSV file could not be read. Select it again.'
     : published
-      ? `${published.facts_created} facts published · artifact ${published.artifact_id}`
-      : failure(publishMutation.error, 'Publish failed. You can retry this preview safely.') ||
-        failure(previewMutation.error, 'Import preview failed. Check the file and try again.')
+      ? publishedMessage(published)
+      : failure(publishError, 'Publish failed. You can retry this preview safely.') ||
+        failure(previewError, 'Import preview failed. Check the file and try again.')
 
   /** Every edit drops the preview. A request still running is detached, so its answer is ignored. */
   function invalidatePreview() {
@@ -221,7 +243,7 @@ export function DecisionImports() {
   function onPreview() {
     if (!source || !ready) return
     publishMutation.reset()
-    previewMutation.mutate({
+    const input = {
       file: source.file,
       profile,
       column_mapping: mapping,
@@ -237,7 +259,8 @@ export function DecisionImports() {
               .filter(Boolean),
           }
         : {}),
-    })
+    }
+    previewMutation.mutate({ input, workspace })
   }
 
   async function onFileChange(file: File | null) {
@@ -269,6 +292,13 @@ export function DecisionImports() {
         </p>
       </PageHeader>
       <WorkspacePicker />
+      {!user || workspace === DEMO_WORKSPACE ? (
+        <Limits tone="info" className="max-w-3xl">
+          {user
+            ? 'The public demo is read-only. Choose a private workspace before you fill in this form.'
+            : 'Importing needs a private workspace. Sign in before you fill in this form.'}
+        </Limits>
+      ) : null}
       <Section
         title="Import source"
         detail="CSV evidence is previewed before it can become an immutable fact."
@@ -293,16 +323,27 @@ export function DecisionImports() {
               ))}
             </select>
           </label>
-          <label className="space-y-1 text-sm font-medium">
-            CSV file
-            <Input
-              type="file"
-              className="cursor-pointer py-1.5 file:mr-3 file:cursor-pointer file:rounded-sm file:bg-secondary file:px-3 file:font-semibold file:text-foreground hover:file:bg-muted"
-              accept=".csv,text/csv"
-              disabled={publishing}
-              onChange={(event) => void onFileChange(event.currentTarget.files?.[0] ?? null)}
-            />
-          </label>
+          <div className="space-y-1">
+            <label className="block space-y-1 text-sm font-medium">
+              CSV file
+              <Input
+                type="file"
+                className="cursor-pointer py-1.5 file:mr-3 file:cursor-pointer file:rounded-sm file:bg-secondary file:px-3 file:font-semibold file:text-foreground hover:file:bg-muted"
+                accept=".csv,text/csv"
+                disabled={publishing}
+                // A browser reports no change when the same path is picked again after an edit.
+                onClick={(event) => {
+                  event.currentTarget.value = ''
+                }}
+                onChange={(event) => void onFileChange(event.currentTarget.files?.[0] ?? null)}
+              />
+            </label>
+            {source ? (
+              <p className="text-xs wrap-anywhere text-muted-foreground">
+                Using {source.file.name}
+              </p>
+            ) : null}
+          </div>
           <label className="space-y-1 text-sm font-medium">
             As of (IST)
             <Input
@@ -420,7 +461,9 @@ export function DecisionImports() {
         >
           <div className="flex flex-wrap items-center gap-3">
             <StatusTag tone={statusTone(preview.status)}>{preview.status}</StatusTag>
-            <span className="font-mono text-xs">Digest {preview.preview_digest}</span>
+            <span className="min-w-0 font-mono text-xs break-all">
+              Digest {preview.preview_digest}
+            </span>
           </div>
           {[
             ['problems', preview.problems.length] as const,

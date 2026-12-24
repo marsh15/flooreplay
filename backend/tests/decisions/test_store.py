@@ -105,7 +105,7 @@ def artifact_row(workspace: str, *, key: str | None = None) -> DecisionSourceArt
         raw_digest="sha256:" + "0" * 64,
         as_of=T0,
         known_at=T0 + timedelta(hours=1),
-        coverage={"fabric_qualities": ["SJ180"]},
+        coverage={"profile": "erp_fabric_stock", "as_of": T0.isoformat(), "qualities": ["SJ180"]},
         idempotency_key=key or uid(),
         preview_digest="sha256:" + "1" * 64,
     )
