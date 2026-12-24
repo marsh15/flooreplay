@@ -144,13 +144,15 @@ class _ParsedCsv:
 
 def _parse_csv(text: str) -> _ParsedCsv:
     reader = csv.DictReader(io.StringIO(text))
-    headers = reader.fieldnames or []
     rows: list[dict[str, str]] = []
-    for raw in reader:
-        row = {
-            (key or ""): ("" if value is None else value) for key, value in raw.items()
-        }
-        rows.append(row)
+    try:
+        headers = reader.fieldnames or []
+        for number, raw in enumerate(reader, start=2):
+            if None in raw:
+                raise ImportStructuralError("BAD_ROW", f"Row {number} has more cells than the header row.")
+            rows.append({key: "" if value is None else value for key, value in raw.items()})
+    except csv.Error as exc:
+        raise ImportStructuralError("BAD_ROW", f"The file is not readable CSV: {exc}.") from exc
     return _ParsedCsv(headers=list(headers), rows=rows)
 
 

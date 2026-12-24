@@ -297,7 +297,7 @@ def _facts_for_row(profile_name: str, profile: SourceProfile, row: dict[str, str
         if efficiency is not None and not 0 < efficiency <= 1:
             # The capacity check cannot use anything else, so the line-day would never be evaluated.
             raise _RowProblem("efficiency_pct", "efficiency_not_a_fraction", "Enter efficiency as a fraction above 0 and up to 1, for example 0.62 for 62%.")
-        made.append(_fact(profile_name, profile, raw_digest, row_number, "", FactKind.LINE_CAPACITY, f"line:{line_id}:{work_date.isoformat()}", {"available_minutes": available, "efficiency_pct": efficiency}, as_of))
+        made.append(_fact(profile_name, profile, raw_digest, row_number, "", FactKind.LINE_CAPACITY, f"line:{line_id}:{work_date.isoformat()}", {"available_minutes": available, "efficiency_pct": efficiency, "lists_commitments": {"commitment_order_id", "committed_minutes"} <= set(mapping)}, as_of))
         order_id = _text(row, mapping, "commitment_order_id", required=False)
         committed = _decimal(row, mapping, units, "committed_minutes", required=False)
         if order_id is not None or committed is not None:
@@ -337,6 +337,43 @@ def _facts_for_row(profile_name: str, profile: SourceProfile, row: dict[str, str
     return made, notes
 
 
+def _combine_allocations(facts: list[Fact]) -> tuple[list[Fact], list[ImportProblem]]:
+    """Total each order's allocation over the lots it is allocated from.
+
+    An allocation fact covers one order, quality and colour, so rows for two lots are two parts
+    of one figure. The same lot repeated with the same quantity is one part; with different
+    quantities the rows contradict each other. That is reported here, because the total could
+    happen to equal the second row and hide it.
+    """
+    lot_of_row = {f.payload["row_number"]: f.entity_key for f in facts if f.kind is FactKind.FABRIC_LOT}
+    parts: dict[str, dict[str, Fact]] = {}
+    kept = [f for f in facts if f.kind is not FactKind.FABRIC_ALLOCATION]
+    problems: list[ImportProblem] = []
+    for fact in facts:
+        if fact.kind is not FactKind.FABRIC_ALLOCATION:
+            continue
+        first = parts.setdefault(fact.entity_key, {}).setdefault(lot_of_row[fact.payload["row_number"]], fact)
+        if first is not fact and semantic_digest(first) != semantic_digest(fact):
+            problems.append(_contradiction(first, fact))
+    for key, by_lot in parts.items():
+        rows = list(by_lot.values())
+        total = rows[0]
+        if len({fact.payload["qty"]["unit"] for fact in rows}) > 1:
+            problems.append(_problem(int(rows[-1].payload["row_number"]), "allocation_qty", "mixed_allocation_units", f"{key} is allocated in different units on different lots. Use one unit."))
+        elif len(rows) > 1:
+            qty = sum((Decimal(fact.payload["qty"]["value"]) for fact in rows), Decimal(0))
+            numbers = ", ".join(str(fact.payload["row_number"]) for fact in rows)
+            total = validate_fact(total.model_copy(update={"payload": {
+                **total.payload, "qty": {**total.payload["qty"], "value": qty}, "raw_text": f"Total of rows {numbers}",
+            }}))
+        kept.append(total)
+    return kept, problems
+
+
+def _contradiction(kept: Fact, fact: Fact) -> ImportProblem:
+    return _problem(int(fact.payload["row_number"]), "row", "contradictory_rows", f"This row and row {kept.payload['row_number']} give different values for {fact.entity_key}. Keep one row, or combine them.")
+
+
 def _contradictions(facts: list[Fact]) -> list[ImportProblem]:
     """Rows that state different values for one entity at the same instant.
 
@@ -352,7 +389,7 @@ def _contradictions(facts: list[Fact]) -> list[ImportProblem]:
         kept = first.setdefault((fact.kind, fact.entity_key), fact)
         if kept is fact or semantic_digest(kept) == semantic_digest(fact):
             continue
-        problems.append(_problem(int(fact.payload["row_number"]), "row", "contradictory_rows", f"This row and row {kept.payload['row_number']} give different values for {fact.entity_key}. Keep one row, or combine them."))
+        problems.append(_contradiction(kept, fact))
     return problems
 
 
@@ -422,7 +459,10 @@ def preview_import(raw: bytes, *, filename: str, profile: str, column_mapping: d
         problems.append(_problem(0, "file", "no_rows", "The CSV has a header but no data rows."))
     if as_of.tzinfo is not None and as_of.utcoffset() is not None and not problems:
         if profile == "erp-fabric-stock" and coverage_qualities:
-            coverage = CoverageDecl(profile=source, as_of=as_of, qualities=frozenset(coverage_qualities))
+            coverage = CoverageDecl(
+                profile=source, as_of=as_of, qualities=frozenset(coverage_qualities),
+                lists_allocations={"allocation_order_id", "allocation_qty"} <= set(mapping),
+            )
         for row_number, row in enumerate(rows, start=2):
             before = len(facts), len(notes)
             try:
@@ -446,6 +486,8 @@ def preview_import(raw: bytes, *, filename: str, profile: str, column_mapping: d
                 del facts[before[0]:]
                 del notes[before[1]:]
                 problems.append(_problem(row_number, "row", "invalid_fact", "The row's JSON is nested too deeply."))
+        facts, allocation_problems = _combine_allocations(facts)
+        problems.extend(allocation_problems)
         problems.extend(_contradictions(facts))
     facts.sort(key=lambda fact: fact.id)
     notes.sort(key=lambda note: note.note_id)

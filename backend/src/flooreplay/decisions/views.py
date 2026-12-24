@@ -24,7 +24,12 @@ from flooreplay.decisions.constraints import ConstraintResult
 from flooreplay.decisions.facts import OrderRequestPayload, parse_payload
 from flooreplay.decisions.gate import GateResult
 from flooreplay.decisions.models import DecisionEvaluation, DecisionRecord, FactRow
-from flooreplay.decisions.policy import CURRENT_ENGINE_VERSION, PolicyDocument, policy_digest
+from flooreplay.decisions.policy import (
+    CURRENT_ENGINE_VERSION,
+    STOCK_EXPORT_ENGINES,
+    PolicyDocument,
+    policy_digest,
+)
 from flooreplay.decisions.recommend import RecommendationView
 from flooreplay.decisions.replay import ReplayResult, replay
 from flooreplay.decisions.types import Fact, FactKind, GateState, Recommendation
@@ -45,6 +50,9 @@ class SavedEvaluation(BaseModel):
 class LatestOutcome(SavedEvaluation):
     outcome: Recommendation
     gate_state: GateState
+    outdated: bool = Field(
+        description="Evidence was added to the workspace, or another policy adopted, since this evaluation"
+    )
 
 
 class OrderSummary(BaseModel):
@@ -137,6 +145,10 @@ def order_summaries(session: Session, workspace_id: str) -> list[OrderSummary]:
     ).where(
         DecisionEvaluation.workspace_id == workspace_id, DecisionEvaluation.order_id == order_ids.c.order_id,
     ).order_by(DecisionEvaluation.created_at.desc(), DecisionEvaluation.id.desc()).limit(1).lateral()
+    newest = session.scalar(select(func.max(FactRow.known_at)).where(
+        FactRow.workspace_id == workspace_id, FactRow.known_at <= when,
+    ))
+    adopted = service.adopted_policy_digest(session, workspace_id)
     summaries: list[OrderSummary] = []
     for order_id, evaluation_id, cutoff, outcome, digest, gate in session.execute(
         select(order_ids.c.order_id, latest).select_from(order_ids).outerjoin(latest, true()).order_by(order_ids.c.order_id)
@@ -153,6 +165,7 @@ def order_summaries(session: Session, workspace_id: str) -> list[OrderSummary]:
             summary.latest = LatestOutcome(
                 evaluation_id=evaluation_id, outcome=Recommendation(outcome), gate_state=GateState(gate),
                 cutoff=_utc(cutoff), policy_digest=digest,
+                outdated=digest != adopted or (newest is not None and newest > cutoff),
             )
         summaries.append(summary)
     return summaries
@@ -276,7 +289,7 @@ def _order_evidence_id(
     evidence_id: str | None,
 ) -> str | None:
     # Legacy replay loads the whole workspace, including facts outside this order's history.
-    if evidence_id and policy.engine_version != CURRENT_ENGINE_VERSION:
+    if evidence_id and policy.engine_version not in STOCK_EXPORT_ENGINES:
         related = service.load_order_evidence(session, workspace_id, order_id, cutoff, policy)
         if all(fact.id != evidence_id for fact in related):
             return None

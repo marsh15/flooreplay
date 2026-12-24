@@ -12,7 +12,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -132,6 +132,11 @@ def _existing_replay(
     return existing
 
 
+def _lock(session: Session, key: str) -> None:
+    """Make concurrent requests for one key take turns until this transaction ends."""
+    session.execute(select(func.pg_advisory_xact_lock(func.hashtext(key))))
+
+
 def execute_replay(
     session: Session,
     scenario_id: str,
@@ -223,6 +228,15 @@ def execute_replay(
         attempt.elapsed_ms = round((time.monotonic() - started) * 1000)
         session.commit()
         raise ServiceError(exc.code, str(exc), 500) from exc
+    except Exception:
+        # Without this the attempt would stay RUNNING, and every retry of the key would return it.
+        session.rollback()
+        attempt.lifecycle = "ERRORED"
+        attempt.result = {"execution_error": {"code": "UNEXPECTED_ERROR", "message": "The replay stopped on an unexpected error."}}
+        attempt.completed_at = datetime.now(UTC)
+        attempt.elapsed_ms = round((time.monotonic() - started) * 1000)
+        session.commit()
+        raise
     return attempt
 
 
@@ -311,6 +325,7 @@ def publish_import(session: Session, preview: ImportPreview, raw_text: str) -> d
     if workspace_id != "public-demo":
         snapshot = snapshot.model_copy(update={"id": "snapshot-" + digest({"workspace": workspace_id, "digest": preview.preview_digest})[-55:]})
 
+    _lock(session, f"v1-import:{snapshot.id}")
     existing_audit = session.get(ImportAudit, audit_id)
     if existing_audit is not None:
         existing_snapshot = session.get(SourceSnapshot, existing_audit.snapshot_id)
@@ -425,6 +440,7 @@ def fork_scenario(
     fork_id = scenario_id
     if workspace_id != "public-demo" and source.workspace_id != workspace_id:
         fork_id = "scenario-" + digest({"workspace": workspace_id, "origin": scenario_id})[-55:]
+    _lock(session, f"v1-fork:{fork_id}")
     latest = (
         session.execute(
             select(ScenarioRevision.revision).where(ScenarioRevision.scenario_id == fork_id)
@@ -853,12 +869,17 @@ def confirm_event_and_fork(
         "summary": summary,
         "source_ref": source_ref,
     }
+    try:
+        UnavailabilityEvent.model_validate(event)
+    except ValueError as exc:
+        raise ServiceError("VALIDATION", "observed_at must be a time with a UTC offset, e.g. 2026-09-22T07:50:00+05:30", 422) from exc
 
     from .workspaces import write_workspace
     workspace_id = write_workspace.get() or source.workspace_id
     fork_id = scenario_id
     if workspace_id != "public-demo" and source.workspace_id != workspace_id:
         fork_id = "scenario-" + digest({"workspace": workspace_id, "origin": scenario_id})[-55:]
+    _lock(session, f"v1-fork:{fork_id}")
     latest = (
         session.execute(
             select(ScenarioRevision.revision).where(ScenarioRevision.scenario_id == fork_id)

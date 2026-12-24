@@ -35,9 +35,12 @@ from flooreplay.decisions.models import (
 )
 from flooreplay.decisions.policy import (
     CURRENT_ENGINE_VERSION,
+    DATED_SUPPLY_ENGINES,
     DEFAULT_POLICY_V1,
     DEFAULT_POLICY_V2,
+    DEFAULT_POLICY_V3,
     PREDICATES_BY_ENGINE,
+    STOCK_EXPORT_ENGINES,
     PolicyDocument,
     policy_digest,
     sewing_days,
@@ -415,7 +418,7 @@ def load_order_evidence(
 def replay_evidence(
     session: Session, workspace_id: str, order_id: str, cutoff: datetime, policy: PolicyDocument
 ) -> list[Fact]:
-    if policy.engine_version == CURRENT_ENGINE_VERSION:
+    if policy.engine_version in STOCK_EXPORT_ENGINES:
         return load_order_evidence(session, workspace_id, order_id, cutoff, policy)
     return load_facts(session, workspace_id, known_by=cutoff)
 
@@ -428,6 +431,8 @@ def load_coverage(
     The gate needs this to tell a known zero from an unknown stock level. An artifact that
     was learned after the cutoff is never used. A live replay also waits until all the export's
     fact rows are known, so an in-flight import cannot turn an unknown quantity into zero.
+    That relies on publishing adding all of an export's facts at once: a fact that cited an old
+    export later would hide that export from the reconstruction of earlier replays.
     Reconstruction can request the exact declaration an older replay used.
     """
     query = select(DecisionSourceArtifact.id, DecisionSourceArtifact.coverage).where(
@@ -661,7 +666,10 @@ def reconstruct(session: Session, workspace_id: str, evaluation_id: str) -> Reco
     except ValidationError:
         coverage_matches = False
     else:
-        if used is not None:
+        if evaluation.engine_version in DATED_SUPPLY_ENGINES:
+            # These also use the newest export that lists allocations, which can be an older one.
+            coverage = load_coverage(session, workspace_id, evaluation.cutoff)
+        elif used is not None:
             coverage = load_coverage(session, workspace_id, evaluation.cutoff, artifact_id=used.artifact_id)
         coverage_matches = used is None or used.artifact_id in coverage
     result = replay(snapshot, evaluation.order_id, policy, coverage)
@@ -1106,7 +1114,7 @@ def adopted_policy(session: Session, workspace_id: str) -> PolicyDocument:
         .limit(1)
     )
     if latest is None:
-        return DEFAULT_POLICY_V2
+        return DEFAULT_POLICY_V3
     policy = load_policy(session, workspace_id, latest)
     return policy.model_copy(update={"engine_version": CURRENT_ENGINE_VERSION})
 
@@ -1120,7 +1128,18 @@ def resolve_policy(session: Session, workspace_id: str, digest: str | None) -> P
     active = adopted_policy(session, workspace_id)
     if digest is None or digest == policy_digest(active):
         return active
-    for default in (DEFAULT_POLICY_V1, DEFAULT_POLICY_V2):
+    for default in (DEFAULT_POLICY_V1, DEFAULT_POLICY_V2, DEFAULT_POLICY_V3):
         if digest == policy_digest(default):
             return default
-    return load_policy(session, workspace_id, digest)
+    try:
+        return load_policy(session, workspace_id, digest)
+    except ServiceError as missing:
+        # Adopted parameters ran on the engine of their day (see `adopted_policy`), and that copy
+        # was never stored. A saved link can still name it.
+        for row in list_stored_policies(session, workspace_id):
+            stored = PolicyDocument.model_validate(row.policy)
+            for engine in PREDICATES_BY_ENGINE:
+                variant = stored.model_copy(update={"engine_version": engine})
+                if policy_digest(variant) == digest:
+                    return variant
+        raise missing

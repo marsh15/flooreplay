@@ -11,6 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy import DateTime, Float, Integer, String, select
 from sqlalchemy.orm import Mapped, mapped_column
@@ -34,6 +35,11 @@ class OperationalEvent(Base):
     failure_category: Mapped[str | None] = mapped_column(String(48), nullable=True)
     elapsed_seconds: Mapped[float] = mapped_column(Float)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+
+
+def _store_receipt(**fields: Any) -> None:
+    with session_scope() as session:
+        session.add(OperationalEvent(**fields))
 
 
 def install_operational_monitoring(app: FastAPI) -> None:
@@ -65,8 +71,8 @@ def install_operational_monitoring(app: FastAPI) -> None:
             logger.info(json.dumps({"event": "request_receipt", "request_id": request.state.request_id, "entry_point": "http", "route": route, "status_code": status, "elapsed_seconds": elapsed, "failure_category": category}))
             if actor:
                 try:
-                    with session_scope() as session:
-                        session.add(OperationalEvent(actor_id=actor, request_id=request.state.request_id, route=route, method=request.method, status_code=status, failure_category=category, elapsed_seconds=elapsed))
+                    # Off the event loop: a slow database must not stall every other request.
+                    await run_in_threadpool(_store_receipt, actor_id=actor, request_id=request.state.request_id, route=route, method=request.method, status_code=status, failure_category=category, elapsed_seconds=elapsed)
                 except Exception:
                     logger.error(json.dumps({"event": "operational_receipt_persistence_failed", "request_id": request.state.request_id, "entry_point": "http"}))
 

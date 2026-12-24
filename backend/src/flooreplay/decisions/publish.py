@@ -10,6 +10,8 @@ extraction items and never become facts here. No model provider is called.
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
 from uuid import uuid4
@@ -20,7 +22,7 @@ from sqlalchemy.orm import Session
 from flooreplay.decisions import service
 from flooreplay.decisions.imports import MAX_BYTES, ImportPreview, preview_import
 from flooreplay.decisions.models import DecisionSourceArtifact, FactRow
-from flooreplay.decisions.types import FrozenModel
+from flooreplay.decisions.types import Fact, FactKind, FrozenModel, SourceProfile, canonical
 from flooreplay.errors import ServiceError
 from flooreplay.workspaces import Workspace, WorkspaceMember
 
@@ -41,9 +43,11 @@ class PublishResult(FrozenModel):
     artifact_id: str
     idempotent_replay: bool
     known_at: datetime
+    usable_from: datetime
     raw_digest: str
     preview_digest: str
     fact_ids: tuple[str, ...]
+    repeated_qc: int  # quality results left out because an earlier export already recorded them
     pending_extraction: tuple[PendingNote, ...]
 
 
@@ -99,6 +103,44 @@ def _lock_import_key(session: Session, workspace_id: str, idempotency_key: str) 
     session.execute(select(func.pg_advisory_xact_lock(func.hashtext(key))))
 
 
+def _without_repeated_qc(session: Session, workspace_id: str, facts: Sequence[Fact]) -> list[Fact]:
+    """Drop supplier quality results that an earlier export of the same delivery already recorded.
+
+    Every quality result is a separate claim on its lot, so publishing next week's export with
+    the same row would take the rejected quantity off twice. A result is the same one when the
+    delivery ref, lot, issue and quantity all match. The delivery is the other fact made from
+    the same row, whose id differs only by the `:qc` part.
+    """
+    incoming = [f for f in facts if f.kind is FactKind.FABRIC_QC and f.source is SourceProfile.SUPPLIER_UPDATES]
+    if not incoming:
+        return list(facts)
+
+    def identity(ref: str, lot: str, payload: dict[str, Any]) -> tuple[str, str, str, str]:
+        return ref, lot, str(payload["issue"]), str(canonical(payload["qty"]))
+
+    delivery = FactRow.__table__.alias("delivery")
+    stored = session.execute(
+        select(delivery.c.entity_key, FactRow.entity_key, FactRow.payload)
+        .join(delivery, (delivery.c.workspace_id == FactRow.workspace_id)
+              & (delivery.c.id == func.replace(FactRow.id, ":qc:", ":")))
+        .where(
+            FactRow.workspace_id == workspace_id,
+            FactRow.kind == FactKind.FABRIC_QC.value,
+            FactRow.source == SourceProfile.SUPPLIER_UPDATES.value,
+            FactRow.entity_key.in_({f.entity_key for f in incoming}),
+        )
+    )
+    recorded = Counter(identity(ref, lot, payload) for ref, lot, payload in stored)
+    refs = {f.id: f.entity_key for f in facts}
+    repeated: set[str] = set()
+    for fact in incoming:
+        key = identity(refs[fact.id.removesuffix(":qc")], fact.entity_key, fact.payload)
+        if recorded[key] > 0:
+            recorded[key] -= 1
+            repeated.add(fact.id)
+    return [f for f in facts if f.id not in repeated]
+
+
 def _result(
     session: Session,
     workspace_id: str,
@@ -123,9 +165,11 @@ def _result(
         artifact_id=artifact.id,
         idempotent_replay=replay,
         known_at=stamp or artifact.known_at,
+        usable_from=(stamp or artifact.known_at) + service.SETTLE_HORIZON,
         raw_digest=artifact.raw_digest,
         preview_digest=artifact.preview_digest,
         fact_ids=tuple(fact_ids),
+        repeated_qc=len(preview.facts) - len(fact_ids),
         pending_extraction=pending_notes(preview),
     )
 
@@ -214,7 +258,7 @@ def publish_import(
         fact.model_copy(update={
             "id": f"{fact.id}:{observation}", "known_at": now, "artifact_id": artifact.id,
         })
-        for fact in preview.facts
+        for fact in _without_repeated_qc(session, workspace_id, preview.facts)
     ]
     service.append_facts(session, stamped, workspace_id=workspace_id)
     return _result(session, workspace_id, artifact, preview, replay=False)

@@ -33,8 +33,10 @@ from flooreplay.decisions.types import (
 )
 
 # Payload fields that describe where a value came from, not what it is. They are
-# parsed (so imports may carry them) but excluded from tie comparison.
-NON_SEMANTIC_FIELDS: Final = frozenset({"row_number", "raw_text", "raw"})
+# parsed (so imports may carry them) but excluded from tie comparison: two exports that give the
+# same minutes agree, whichever columns they have. `lists_commitments` can still change a replay,
+# so the snapshot digest records it (see `snapshot._fact_digest_body`).
+NON_SEMANTIC_FIELDS: Final = frozenset({"row_number", "raw_text", "raw", "lists_commitments"})
 
 _FABRIC_UNITS = frozenset({Unit.KG, Unit.M})
 
@@ -197,6 +199,7 @@ class TrimStatusPayload(Payload):
 class LineCapacityPayload(Payload):
     available_minutes: Quantity
     efficiency_pct: PositiveNumber | None = None
+    lists_commitments: bool = False  # the export had commitment columns, so an omitted one is released
 
     @field_validator("available_minutes")
     @classmethod

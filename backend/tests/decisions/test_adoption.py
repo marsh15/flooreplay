@@ -29,6 +29,7 @@ from flooreplay.decisions.models import (
 from flooreplay.decisions.policy import (
     DEFAULT_POLICY_V1,
     DEFAULT_POLICY_V2,
+    DEFAULT_POLICY_V3,
     PolicyDocument,
     policy_digest,
 )
@@ -57,9 +58,9 @@ def workspace() -> str:
 
 def candidate_policy() -> PolicyDocument:
     """The default policy with one constraint switched off: replay then forces NEEDS_REVIEW."""
-    data = DEFAULT_POLICY_V2.model_dump(mode="json")
+    data = DEFAULT_POLICY_V3.model_dump(mode="json")
     data["label"] = CANDIDATE_LABEL
-    data["enabled_constraints"] = [c.value for c in DEFAULT_POLICY_V2.enabled_constraints[1:]]
+    data["enabled_constraints"] = [c.value for c in DEFAULT_POLICY_V3.enabled_constraints[1:]]
     return PolicyDocument.model_validate(data)
 
 
@@ -91,7 +92,7 @@ def add_suite(session: Session, workspace: str) -> dict[str, str]:
 
 def complete_run(session: Session, workspace: str) -> RegressionRun:
     add_suite(session, workspace)
-    return service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    return service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
 
 
 def classifications(run: RegressionRun) -> dict[str, str]:
@@ -112,7 +113,7 @@ def _rejected(session: Session, statement: str, params: dict[str, Any]) -> str:
 
 def test_every_case_is_evaluated_under_both_policies(session: Session, workspace: str) -> None:
     ids = add_suite(session, workspace)
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
 
     assert run.complete is True
     assert run.status == "COMPLETE"
@@ -132,7 +133,7 @@ def test_a_case_without_an_expectation_makes_the_run_incomplete(
         session, workspace, lonely, "no gold yet", world.cutoff, world.order_id,
         world.facts, world.coverage, synthetic=True,
     )
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
 
     assert run.complete is False
     assert run.status == "INCOMPLETE"
@@ -151,7 +152,7 @@ def test_a_run_that_errors_on_a_case_is_stored_incomplete_and_never_adoptable(
         return real_replay(snapshot, order_id, policy, coverage)
 
     monkeypatch.setattr(service, "replay", interrupted)
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
     monkeypatch.undo()
 
     assert run.complete is False
@@ -169,8 +170,8 @@ def test_a_run_that_errors_on_a_case_is_stored_incomplete_and_never_adoptable(
 
 def test_identical_policies_are_stored_once(session: Session, workspace: str) -> None:
     add_suite(session, workspace)
-    service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
-    service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
+    service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
 
     count = session.scalar(
         select(func.count())
@@ -199,7 +200,7 @@ def test_a_reviewer_cannot_adopt_even_with_every_acknowledgement(
     session: Session, workspace: str
 ) -> None:
     ids = add_suite(session, workspace)
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
     for role in ("reviewer", "member"):
         with pytest.raises(ServiceError) as caught:
             service.adopt_policy(
@@ -214,7 +215,7 @@ def test_a_regression_without_a_written_acknowledgement_is_refused(
     session: Session, workspace: str, acknowledgement: str | None
 ) -> None:
     ids = add_suite(session, workspace)
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
     acks = {} if acknowledgement is None else {ids["ready"]: acknowledgement}
     with pytest.raises(ServiceError) as caught:
         service.adopt_policy(session, workspace, run.id, "owner", acks, OWNER)
@@ -226,7 +227,7 @@ def test_a_null_acknowledgement_value_is_refused_not_a_crash(
     session: Session, workspace: str
 ) -> None:
     ids = add_suite(session, workspace)
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
     with pytest.raises(ServiceError) as caught:
         service.adopt_policy(
             session, workspace, run.id, "owner", {ids["ready"]: None}, OWNER  # type: ignore[dict-item]
@@ -236,7 +237,7 @@ def test_a_null_acknowledgement_value_is_refused_not_a_crash(
 
 def test_a_run_can_only_be_adopted_once(session: Session, workspace: str) -> None:
     ids = add_suite(session, workspace)
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
     service.adopt_policy(session, workspace, run.id, "owner", {ids["ready"]: "Accepted."}, OWNER)
     with pytest.raises(ServiceError) as caught:
         service.adopt_policy(session, workspace, run.id, "owner", {ids["ready"]: "Again."}, OWNER)
@@ -248,8 +249,8 @@ def test_adoption_requires_a_run_against_the_current_policy(session: Session, wo
     ids = add_suite(session, workspace)
     candidate = candidate_policy()
     other = candidate.model_copy(update={"label": "Another candidate"})
-    stale = service.run_regression(session, workspace, DEFAULT_POLICY_V2, other)
-    first = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate)
+    stale = service.run_regression(session, workspace, DEFAULT_POLICY_V3, other)
+    first = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate)
     notes = {ids["ready"]: "Regression acknowledged."}
     service.adopt_policy(session, workspace, first.id, "owner", notes, OWNER)
 
@@ -267,7 +268,7 @@ def test_an_acknowledgement_for_a_case_that_did_not_regress_is_refused(
     session: Session, workspace: str
 ) -> None:
     ids = add_suite(session, workspace)
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
     with pytest.raises(ServiceError) as caught:
         service.adopt_policy(
             session,
@@ -283,7 +284,7 @@ def test_an_acknowledgement_for_a_case_that_did_not_regress_is_refused(
 
 def test_an_acknowledged_regression_adopts_the_candidate(session: Session, workspace: str) -> None:
     ids = add_suite(session, workspace)
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
     text_written = "Accepted: the ready order would now be held for QC review."
 
     adoption = service.adopt_policy(
@@ -314,11 +315,16 @@ def test_active_parameters_are_upgraded_without_rewriting_a_legacy_adoption(sess
     assert service.resolve_policy(session, workspace, persisted.policy_digest) == legacy
     assert service.resolve_policy(session, workspace, policy_digest(candidate)) == candidate
     assert persisted.policy_digest == policy_digest(legacy)
+    # The adopted parameters also ran on decision-v2, whose copy was never stored; saved links name it.
+    between = candidate.model_copy(update={"engine_version": DEFAULT_POLICY_V2.engine_version})
+    assert service.resolve_policy(session, workspace, policy_digest(between)) == between
+    with pytest.raises(ServiceError, match="policy not found"):
+        service.resolve_policy(session, workspace, "sha256:unknown")
 
 
 def test_adoption_never_mutates_the_stored_policies(session: Session, workspace: str) -> None:
     ids = add_suite(session, workspace)
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
     before = {
         row.policy_digest: (row.label, row.policy)
         for row in session.scalars(select(StoredPolicy).where(StoredPolicy.workspace_id == workspace))
@@ -331,12 +337,12 @@ def test_adoption_never_mutates_the_stored_policies(session: Session, workspace:
         for row in session.scalars(select(StoredPolicy).where(StoredPolicy.workspace_id == workspace))
     }
     assert after == before
-    assert policy_digest(DEFAULT_POLICY_V2) in after
+    assert policy_digest(DEFAULT_POLICY_V3) in after
 
 
 def test_a_suite_change_after_the_run_blocks_adoption(session: Session, workspace: str) -> None:
     ids = add_suite(session, workspace)
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
     world = ready_world()
     service.create_case(
         session, workspace, "case-new-" + uid(), "added later", world.cutoff, world.order_id,
@@ -351,7 +357,7 @@ def test_a_new_expectation_revision_blocks_adoption_of_the_old_run(
     session: Session, workspace: str
 ) -> None:
     ids = add_suite(session, workspace)
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
     service.add_expectation(
         session, workspace, ids["review"],
         Expectation(correct=Recommendation.ACCEPT, rationale="re-labelled"),
@@ -363,7 +369,7 @@ def test_a_new_expectation_revision_blocks_adoption_of_the_old_run(
 
 def test_a_run_in_another_workspace_is_not_found(session: Session, workspace: str) -> None:
     ids = add_suite(session, workspace)
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
     other = "ws-" + uid()
     with pytest.raises(ServiceError) as caught:
         service.adopt_policy(session, other, run.id, "owner", {ids["ready"]: "Accepted."}, OWNER)
@@ -373,7 +379,7 @@ def test_a_run_in_another_workspace_is_not_found(session: Session, workspace: st
 def test_a_workspace_run_only_covers_its_own_cases(session: Session, workspace: str) -> None:
     ids = add_suite(session, workspace)
     other = "ws-" + uid()
-    run = service.run_regression(session, other, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, other, DEFAULT_POLICY_V3, candidate_policy())
 
     assert run.results == []
     assert run.complete is False
@@ -384,7 +390,7 @@ def test_the_database_refuses_an_adoption_of_a_different_digest(
     session: Session, workspace: str
 ) -> None:
     add_suite(session, workspace)
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
     message = _rejected(
         session,
         """
@@ -405,7 +411,7 @@ def test_the_database_refuses_an_adoption_of_an_incomplete_run(
         session, workspace, "case-lonely-" + uid(), "no gold", world.cutoff, world.order_id,
         world.facts, world.coverage, synthetic=True,
     )
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
     assert run.complete is False
     message = _rejected(
         session,
@@ -428,7 +434,7 @@ def test_the_database_refuses_an_adoption_of_an_incomplete_run(
 def stored(session: Session, workspace: str) -> dict[str, str]:
     """One row in every new table: a case, a revision, a complete run and its adoption."""
     ids = add_suite(session, workspace)
-    run = service.run_regression(session, workspace, DEFAULT_POLICY_V2, candidate_policy())
+    run = service.run_regression(session, workspace, DEFAULT_POLICY_V3, candidate_policy())
     adoption = service.adopt_policy(
         session, workspace, run.id, "owner", {ids["ready"]: "Accepted."}, OWNER
     )

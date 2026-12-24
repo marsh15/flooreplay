@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import Any
 
@@ -14,6 +14,8 @@ from .errors import ServiceError
 from .incident_engine import analyze_incident, incident_evidence_card
 from .incident_import import _alias_map, preview_incident_import, publish_incident_import
 from .models import IncidentAnalysis, IncidentReview, IncidentRevision, IncidentSourceArtifact
+
+MAX_WINDOW = timedelta(days=7)
 
 
 def _revision(session: Session, incident_id: str, revision: int) -> IncidentRevision:
@@ -416,6 +418,8 @@ def create_incident_from_source(
         raise ServiceError("INVALID_WINDOW", "Use timezone-aware start, end, and cutoff timestamps", 422) from exc
     if any(value.tzinfo is None for value in (start, end, cutoff_at)) or not start < end or cutoff_at < start:
         raise ServiceError("INVALID_WINDOW", "Window and cutoff are invalid", 422)
+    if end - start > MAX_WINDOW:  # the analysis holds one entry per 15 minutes and runs on every library load
+        raise ServiceError("INVALID_WINDOW", f"The window can be at most {MAX_WINDOW.days} days long", 422)
     try:
         preview = preview_incident_import(raw_text.encode("utf-8"), profile="production-v1", source_system=source_system, timezone=timezone, filename=filename, unit="good_units", scope=scope, column_mapping=column_mapping, field_defaults=field_defaults, identifier_aliases=identifier_aliases)
     except ValueError as exc:

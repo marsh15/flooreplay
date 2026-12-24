@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Final, Literal
@@ -34,7 +34,15 @@ from flooreplay.decisions.types import (
 )
 
 ENGINE_VERSION: Final = "decision-v1"
-CURRENT_ENGINE_VERSION: Final = "decision-v2"
+ENGINE_V2: Final = "decision-v2"
+CURRENT_ENGINE_VERSION: Final = "decision-v3"
+
+# What each engine reads. Compare with these, never with CURRENT_ENGINE_VERSION, when choosing
+# replay behaviour: a stored decision must keep the rules it was made under.
+STOCK_EXPORT_ENGINES: Final = frozenset({ENGINE_V2, CURRENT_ENGINE_VERSION})
+"""Use the newest complete stock export, and tie a reviewed answer to the lot it reviewed."""
+DATED_SUPPLY_ENGINES: Final = frozenset({CURRENT_ENGINE_VERSION})
+"""Judge supply and the schedule against the decision day (docs/v2/changelog.md, 2026-12-23)."""
 
 
 class Weekday(StrEnum):
@@ -59,6 +67,17 @@ Predicate = Callable[[Fact, Fact], bool]
 # A QC claim in one of these states still counts against the lot's stock. `corrected` and
 # `rejected` are human outcomes that replace or withdraw the claim.
 _CLAIMING_STATES = frozenset({ReviewState.CHECKS_PASSED, ReviewState.CONFIRMED, ReviewState.NEEDS_REVIEW})
+# From v3, `corrected` is a claim too: the reviewer changed the quantity, not the finding.
+_CLAIMING_STATES_V3 = _CLAIMING_STATES | {ReviewState.CORRECTED}
+
+
+def _claims(lot: Fact, qc: Fact, states: frozenset[ReviewState]) -> bool:
+    if lot.kind is not FactKind.FABRIC_LOT or qc.kind is not FactKind.FABRIC_QC:
+        return False
+    if lot.entity_key != qc.entity_key:
+        return False
+    parsed: Any = parse_payload(qc)
+    return bool(parsed.review_state in states and parsed.qty.value > 0)
 
 
 def qc_claims_against_lot(lot: Fact, qc: Fact) -> bool:
@@ -67,12 +86,12 @@ def qc_claims_against_lot(lot: Fact, qc: Fact) -> bool:
     The gate has already joined the pair on entity_key and valid-time overlap; this checks
     kinds, key and content only.
     """
-    if lot.kind is not FactKind.FABRIC_LOT or qc.kind is not FactKind.FABRIC_QC:
-        return False
-    if lot.entity_key != qc.entity_key:
-        return False
-    parsed: Any = parse_payload(qc)
-    return bool(parsed.review_state in _CLAIMING_STATES and parsed.qty.value > 0)
+    return _claims(lot, qc, _CLAIMING_STATES)
+
+
+def qc_claims_against_lot_v3(lot: Fact, qc: Fact) -> bool:
+    """As `qc_claims_against_lot`, but a claim whose quantity a reviewer corrected still counts."""
+    return _claims(lot, qc, _CLAIMING_STATES_V3)
 
 
 def inbound_eta_disagrees(left: Fact, right: Fact) -> bool:
@@ -91,8 +110,12 @@ PREDICATES_BY_ENGINE: Final[Mapping[str, Mapping[str, Predicate]]] = {
         "qc_claims_against_lot": qc_claims_against_lot,
         "inbound_eta_disagrees": inbound_eta_disagrees,
     },
-    CURRENT_ENGINE_VERSION: {
+    ENGINE_V2: {
         "qc_claims_against_lot": qc_claims_against_lot,
+        "inbound_eta_disagrees": inbound_eta_disagrees,
+    },
+    CURRENT_ENGINE_VERSION: {
+        "qc_claims_against_lot": qc_claims_against_lot_v3,
         "inbound_eta_disagrees": inbound_eta_disagrees,
     },
 }
@@ -280,6 +303,12 @@ class PolicyDocument(FrozenModel):
     conflict_rules: tuple[ConflictRule, ...]
     enabled_constraints: tuple[ConstraintId, ...]
 
+    @field_validator("label")
+    @classmethod
+    def _storable(cls, v: str) -> str:
+        canonical(v)  # refuses NUL and half surrogate pairs, which would fail later in the digest
+        return v
+
     @field_validator("conflict_rules")
     @classmethod
     def _rules(cls, v: tuple[ConflictRule, ...]) -> tuple[ConflictRule, ...]:
@@ -344,6 +373,11 @@ def policy_digest(doc: PolicyDocument) -> str:
 def cut_date(capacity: CapacityParams, ship_date: date) -> date:
     """The cut date: `ship_date - cut_to_ship_days`."""
     return ship_date - timedelta(days=capacity.cut_to_ship_days)
+
+
+def decision_day(cutoff: datetime) -> date:
+    """The factory's calendar date at the cutoff (IST, which has no daylight saving)."""
+    return (cutoff.astimezone(UTC) + timedelta(hours=5, minutes=30)).date()
 
 
 def sewing_days(capacity: CapacityParams, ship_date: date) -> list[date]:
@@ -468,4 +502,5 @@ DEFAULT_POLICY_V1: Final = PolicyDocument.model_validate(
     }
 )
 
-DEFAULT_POLICY_V2: Final = DEFAULT_POLICY_V1.model_copy(update={"engine_version": CURRENT_ENGINE_VERSION})
+DEFAULT_POLICY_V2: Final = DEFAULT_POLICY_V1.model_copy(update={"engine_version": ENGINE_V2})
+DEFAULT_POLICY_V3: Final = DEFAULT_POLICY_V1.model_copy(update={"engine_version": CURRENT_ENGINE_VERSION})

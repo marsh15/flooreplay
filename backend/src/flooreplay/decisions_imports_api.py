@@ -62,9 +62,11 @@ class PublishView(BaseModel):
     artifact_id: str
     idempotent_replay: bool
     known_at: datetime
+    usable_from: datetime = Field(description="First cutoff at which a replay with these facts can be saved")
     raw_digest: str
     preview_digest: str
     fact_ids: list[str]
+    repeated_qc: int = Field(description="Quality results left out because an earlier export already recorded them")
     pending_extraction: list[publish.PendingNote]
 
 
@@ -156,8 +158,10 @@ def install_decisions_import_routes(app: FastAPI) -> None:
                 artifact_id=result.artifact_id,
                 idempotent_replay=result.idempotent_replay,
                 known_at=result.known_at,
+                usable_from=result.usable_from,
                 raw_digest=result.raw_digest,
                 preview_digest=result.preview_digest,
                 fact_ids=list(result.fact_ids),
+                repeated_qc=result.repeated_qc,
                 pending_extraction=list(result.pending_extraction),
             )

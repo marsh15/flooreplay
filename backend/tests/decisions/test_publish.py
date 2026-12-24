@@ -360,3 +360,49 @@ def test_an_as_of_without_a_utc_equivalent_is_422() -> None:
         f"{ROUTE}/preview", params={"workspace_id": ws}, json=body(erp_raw(), as_of="0001-01-01T00:00:00+05:30")
     )
     assert (response.status_code, error_code(response)) == (422, "INVALID_IMPORT")
+
+
+QC_MAPPING = {
+    "ref": "ref", "qty": "qty", "unit": "unit", "fabric_quality": "quality", "colour": "colour", "eta": "eta",
+    "supplier": "supplier", "qc_issue": "qc_issue", "qc_qty": "qc_qty", "lot_id": "lot_id",
+}
+
+
+def test_an_export_that_repeats_a_quality_result_records_it_once() -> None:
+    client, _ = client_for("owner")
+    ws = owner_workspace(client)
+
+    def publish_rows(as_of: str, *rows: str) -> dict[str, Any]:
+        raw = "ref,qty,unit,quality,colour,eta,supplier,qc_issue,qc_qty,lot_id\n" + "\n".join(rows) + "\n"
+        supplier = {"profile": "supplier-updates", "column_mapping": QC_MAPPING, "coverage_qualities": None, "as_of": as_of}
+        preview = preview_of(client, ws, raw.encode(), **supplier)
+        response = client.post(f"{ROUTE}/publish", params={"workspace_id": ws}, json=publish_body(
+            raw.encode(), preview["preview_digest"], uid(), **supplier,
+        ))
+        assert response.status_code == 200, response.text
+        return dict(response.json())
+
+    def claims() -> list[tuple[str, str]]:
+        with session_scope() as session:
+            return sorted((f.entity_key, f.payload["qty"]["value"]) for f in service.load_facts(session, ws)
+                          if f.kind.value == "fabric_qc")
+
+    row = "S-{ref},900,kg,SJ180,NAVY,2026-10-25,Supplier A,shade_fail,{qty},L-1"
+    first = publish_rows("2026-10-20T09:00:00+05:30", row.format(ref=1, qty=40))
+    assert (first["repeated_qc"], len(first["fact_ids"])) == (0, 2)
+    again = publish_rows("2026-10-21T09:00:00+05:30", row.format(ref=1, qty=40), row.format(ref=2, qty=40))
+    # The same delivery's result is left out. Another delivery's equal result is a new claim.
+    assert (again["repeated_qc"], len(again["fact_ids"])) == (1, 3)
+    assert claims() == [("lot:L-1", "40"), ("lot:L-1", "40")]
+    assert publish_rows("2026-10-22T09:00:00+05:30", row.format(ref=1, qty=55))["repeated_qc"] == 0
+    assert claims() == [("lot:L-1", "40"), ("lot:L-1", "40"), ("lot:L-1", "55")]
+
+
+def test_publishing_says_when_replays_can_use_the_facts() -> None:
+    client, _ = client_for("owner")
+    ws = owner_workspace(client)
+    preview = preview_of(client, ws, erp_raw())
+    view = client.post(f"{ROUTE}/publish", params={"workspace_id": ws},
+                       json=publish_body(erp_raw(), preview["preview_digest"], uid())).json()
+    waited = datetime.fromisoformat(view["usable_from"]) - datetime.fromisoformat(view["known_at"])
+    assert waited == service.SETTLE_HORIZON

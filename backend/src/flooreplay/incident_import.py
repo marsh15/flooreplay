@@ -255,12 +255,12 @@ def _normalize(row: dict[str, Any], profile: str, source_system: str, timezone: 
         event["author_role"] = str(row["author_role"])
     links = _list_field(row.get("hypothesis_links"))
     for link in links:
-        if not isinstance(link, dict) or set(link) - {"category", "relation", "source_id"} or link.get("category") not in HYPOTHESIS_CATEGORIES or link.get("relation") not in {"SUPPORTS", "CONTRADICTS"}:
+        if not isinstance(link, dict) or set(link) - {"category", "relation", "source_id"} or not isinstance(link.get("category"), str) or link["category"] not in HYPOTHESIS_CATEGORIES or link.get("relation") not in ("SUPPORTS", "CONTRADICTS"):
             raise ValueError("Hypothesis links require a known category and SUPPORTS or CONTRADICTS relation")
     # Preserve legacy category fields as typed, source-attributed links.
     for field, relation in (("linked_categories", "SUPPORTS"), ("contradicts_categories", "CONTRADICTS")):
         for category in _list_field(row.get(field)):
-            if category not in HYPOTHESIS_CATEGORIES:
+            if not isinstance(category, str) or category not in HYPOTHESIS_CATEGORIES:
                 raise ValueError("Unknown hypothesis category")
             links.append({"category": category, "relation": relation})
     event["hypothesis_links"] = [{**link, "source_id": common["source_id"]} for link in links]
@@ -427,7 +427,7 @@ def preview_incident_import(
                 readings.append((number, value))
             else:
                 normalized[section].append(value)
-        except ValueError as exc:
+        except (ValueError, OverflowError) as exc:  # overflow: a timestamp with no UTC equivalent
             issues.append(_issue(number, "record", "INVALID_RECORD", str(exc)))
     conversions: list[dict[str, Any]] | None = None
     if readings:

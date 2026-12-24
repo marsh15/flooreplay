@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from flooreplay.api import app
+from flooreplay.config import settings as app_settings
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("FLOORREPLAY_SKIP_DB") == "1", reason="database not available"
@@ -21,6 +22,12 @@ def client(owner_headers) -> TestClient:
 
     run_seed()
     return TestClient(app, headers=owner_headers)
+
+
+@pytest.fixture(autouse=True)
+def _ample_budget(monkeypatch):
+    """These tests assert results, so a slow machine must not cut a comparison short."""
+    monkeypatch.setattr(app_settings, "suite_budget_seconds", 600.0)
 
 
 def _compare(client: TestClient, baseline: str, candidate: str) -> dict:
@@ -54,6 +61,13 @@ def test_baseline_vs_improved_all_pass(client: TestClient):
     # Passing configurations still behave differently; changes are shown
     # separately from pass/fail.
     assert sum(1 for item in report["items"] if item["behavior_changed"]) > 0
+
+
+def test_a_comparison_over_its_time_budget_is_interrupted_not_passed(client: TestClient, monkeypatch):
+    monkeypatch.setattr(app_settings, "suite_budget_seconds", 0.001)
+    report = _compare(client, "CFG-BASELINE-V1", "CFG-IMPROVED-V1")
+    assert report["status"] == "INTERRUPTED"
+    assert report["totals"]["completed"] == len(report["items"]) < report["totals"]["total"] == 32
 
 
 def test_defect_regression_is_caught_by_the_suite(client: TestClient):

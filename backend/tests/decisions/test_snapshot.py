@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import random
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -18,6 +18,7 @@ from decisions.strategies import (
     instants,
     tied_lot_histories,
 )
+from decisions.worlds import capacity_fact
 from flooreplay.decisions.facts import (
     EVENT_KINDS,
     NON_SEMANTIC_FIELDS,
@@ -285,12 +286,23 @@ def test_generated_facts_have_a_stable_semantic_digest(fact: Fact) -> None:
 
 
 def test_semantic_digest_ignores_non_semantic_fields() -> None:
-    assert frozenset({"row_number", "raw_text", "raw"}) == NON_SEMANTIC_FIELDS
+    assert frozenset({"row_number", "raw_text", "raw", "lists_commitments"}) == NON_SEMANTIC_FIELDS
     a = lot("a", row_number=3, raw_text="NAVY 100kg")
     b = lot("b", row_number=9, raw="row 9")
     c = lot("c", kg="100.000")
     assert semantic_digest(a) == semantic_digest(b) == semantic_digest(c)
     assert semantic_digest(a) != semantic_digest(lot("d", kg="101"))
+
+
+def test_an_export_that_lists_commitments_agrees_with_one_that_does_not_but_changes_the_snapshot() -> None:
+    plain = capacity_fact("cap", "L1", date(2026, 3, 10))
+    explicit, listing = (
+        plain.model_copy(update={"payload": {**plain.payload, "lists_commitments": value}}) for value in (False, True)
+    )
+    assert len({semantic_digest(fact) for fact in (plain, explicit, listing)}) == 1
+    digest = {fact.payload.get("lists_commitments"): snapshot_at([fact], fact.known_at).digest
+              for fact in (plain, explicit, listing)}
+    assert digest[None] == digest[False] != digest[True]
 
 
 # ---------------------------------------------------------------------------

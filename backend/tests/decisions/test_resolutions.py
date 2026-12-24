@@ -13,7 +13,7 @@ from decisions.test_api import client_for, owner_workspace, seed_world, uid
 from flooreplay.db import session_scope
 from flooreplay.decisions import gate, review_service, service
 from flooreplay.decisions.models import DecisionEvaluation
-from flooreplay.decisions.policy import DEFAULT_POLICY_V2
+from flooreplay.decisions.policy import DEFAULT_POLICY_V3
 from flooreplay.decisions.snapshot import snapshot_at
 from flooreplay.decisions.types import Fact, FactKind, SourceProfile
 from flooreplay.workspaces import DEMO, WorkspaceMember
@@ -51,7 +51,7 @@ def post(client: TestClient, ws: str, payload: dict[str, Any]) -> Any:
 def finding_codes(ws: str, cutoff: datetime) -> set[str]:
     with session_scope() as session:
         snapshot = snapshot_at(service.load_facts(session, ws, known_by=cutoff), cutoff)
-        result = gate.evaluate_gate(snapshot, "O1", DEFAULT_POLICY_V2, {})
+        result = gate.evaluate_gate(snapshot, "O1", DEFAULT_POLICY_V3, {})
     return {finding.code for finding in result.findings if finding.rule_id == RULE}
 
 

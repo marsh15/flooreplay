@@ -142,7 +142,10 @@ def run_ai(analysis_id: str, user_id: str, request_key: str, task: str, question
         if pinned_retrieval is not None:
             packet["retrieval_manifest"] = pinned_retrieval["manifest"]
             packet["historical_evidence"] = [excerpt for item in pinned_retrieval["results"] for excerpt in item["excerpts"]]
-        text = openai_provider.prompt(packet, question)
+        try:
+            text = openai_provider.prompt(packet, question)
+        except ValueError as exc:  # nothing is reserved or sent
+            raise ServiceError("PACKET_TOO_LARGE", str(exc), 422) from exc
         reservation = reserve(session, user_id, purpose, "generation", cost(16000, 3000))
         from .operations import request_identity
         config = {**config, "request_id": request_identity.get()}

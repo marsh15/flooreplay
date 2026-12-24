@@ -170,6 +170,7 @@ class Classification(StrEnum):
 
 _STEP = Decimal("0.001")
 _QUANTITY_TEXT = re.compile(r"-?\d+(\.\d+)?", re.ASCII)
+_SURROGATE = re.compile("[\ud800-\udfff]")
 _MAX_EXPONENT = 1000  # canonical text is built by padding zeros, so bound the padding
 
 
@@ -368,8 +369,20 @@ def _decimal_text(d: Decimal) -> str:
     return "-" + body if sign else body
 
 
+def _canonical_text(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("NUL characters are not allowed in text")  # Postgres cannot store them
+    if value.isascii():
+        return str(value)  # ASCII has no surrogates and is already NFC
+    if _SURROGATE.search(value):
+        raise ValueError("lone surrogates are not allowed in text")  # not encodable as UTF-8
+    return unicodedata.normalize("NFC", value)
+
+
 def canonical(value: Any) -> Any:
     """v2 canonical form: plain JSON-able values, deterministic text, explicit list order."""
+    if type(value) is str:  # most values, so test it before the slower abstract-class checks
+        return _canonical_text(value)
     if isinstance(value, BaseModel):
         return canonical(value.model_dump(mode="python"))
     if isinstance(value, Enum):
@@ -379,11 +392,7 @@ def canonical(value: Any) -> Any:
     if isinstance(value, float):
         raise ValueError("floats are not canonicalizable; use Decimal")
     if isinstance(value, str):
-        if "\x00" in value:
-            raise ValueError("NUL characters are not allowed in text")  # Postgres cannot store them
-        if any("\ud800" <= ch <= "\udfff" for ch in value):
-            raise ValueError("lone surrogates are not allowed in text")  # not encodable as UTF-8
-        return unicodedata.normalize("NFC", value)
+        return _canonical_text(value)
     if isinstance(value, datetime):
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("refusing to canonicalize a naive datetime")
