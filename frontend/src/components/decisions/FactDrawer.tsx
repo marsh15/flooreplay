@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { formatInstant } from '@/lib/status'
+import { useReturnFocus } from '@/lib/useReturnFocus'
 import { cn } from '@/lib/utils'
 import type { FactView } from '@/lib/decisions-types'
 
@@ -55,6 +56,7 @@ export function FactDrawer({
 }) {
   const fact = facts.find((item) => item.id === factId)
   const chain = useMemo(() => (factId ? chainFor(factId, facts) : []), [factId, facts])
+  const onCloseAutoFocus = useReturnFocus(factId !== null)
   useEffect(() => {
     if (factId) document.querySelector<HTMLElement>('[data-slot="dialog-title"]')?.focus()
   }, [factId])
@@ -68,6 +70,7 @@ export function FactDrawer({
       <DialogContent
         className="max-h-[85dvh] overflow-y-auto rounded-sm sm:max-w-2xl"
         aria-describedby="fact-drawer-description"
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>
           <DialogTitle tabIndex={-1}>Fact details</DialogTitle>

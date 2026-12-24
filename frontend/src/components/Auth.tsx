@@ -87,6 +87,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }),
     [client],
   )
+  // Signing in or out remounts every page, so the control that had focus is gone.
+  const focusedFor = useRef(user?.id)
+  useEffect(() => {
+    if (focusedFor.current === user?.id) return
+    focusedFor.current = user?.id
+    document.getElementById('main-content')?.focus({ preventScroll: true })
+  }, [user?.id])
   async function signIn(username: string, password: string) {
     const generation = ++authGeneration.current
     const body = await apiRequest<unknown>(

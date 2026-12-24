@@ -28,7 +28,7 @@ test('knowledge scrubber uses IST, updates the exact cutoff and supports keyboar
   const scrubber = page.getByRole('slider', { name: 'Knowledge-time cutoff' })
   await expect(scrubber).toHaveValue('2')
   await expect.poll(() => policies).toContain('policy-candidate')
-  await expect(page.getByText(/22 Oct, 09:36 IST/).first()).toBeVisible()
+  await expect(page.getByText(/22 Oct, 2026, 09:36:00 IST/).first()).toBeVisible()
   await scrubber.focus()
   await page.keyboard.press('End')
   await expect(scrubber).toHaveValue('3')

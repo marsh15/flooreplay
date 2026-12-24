@@ -66,7 +66,7 @@ export function EvidenceLink({ id, onOpen }: { id: string; onOpen: (id: string) 
     <button
       type="button"
       onClick={() => onOpen(id)}
-      className="evidence-link inline-flex items-center rounded-sm border border-input bg-card px-1.5 py-0.5 font-mono text-xs text-foreground underline-offset-2 hover:underline focus-visible:outline-2"
+      className="evidence-link inline-flex max-w-full items-center rounded-sm text-left wrap-anywhere border border-input bg-card px-1.5 py-0.5 font-mono text-xs text-foreground underline-offset-2 hover:underline focus-visible:outline-2"
     >
       {id}
     </button>

@@ -19,11 +19,11 @@ Leave `VITE_API_BASE` unset to use the local proxy. For a hosted build, use the 
 
 | Route | Page |
 |---|---|
-| `/` | Order decisions: the urgent orders and their latest outcomes |
+| `/` | Order decisions: the urgent orders and the advice from their last saved evaluation |
 | `/orders/:orderId` | Order decision workbench: gate, constraints, recommendation and the human record |
 | `/orders/:orderId/timeline` | Knowledge timeline: replay the order at each knowledge time |
 | `/lab` | Replay lab: compare a candidate policy and adopt it |
-| `/review` | Review queue for extracted note signals |
+| `/review` | Review queue: orders awaiting a final decision and note fields that failed a check |
 | `/imports` | CSV preview and publish |
 | `/workspaces` | Workspace management |
 | `/operations` | Operational receipts (owners) |

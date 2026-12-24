@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { Limits, PageHeader, Section, StatusTag } from '@/components/board'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { RetryButton } from '@/components/decisions/RetryButton'
 import { WorkspacePicker } from '@/components/decisions/WorkspacePicker'
 import { DEMO_WORKSPACE, useDecisionWorkspace } from '@/lib/decision-workspace'
 import { assignReviewItem, listReviewItems, resolveReviewItem } from '@/lib/decisions'
@@ -14,6 +15,10 @@ import { ApiError } from '@/lib/http'
 import { formatInstant } from '@/lib/status'
 
 type Change = (item: ReviewItem) => Promise<void>
+
+/** These labels end in an item ID, which can be longer than a phone is wide. */
+const LONG_LABEL =
+  'h-auto min-h-9 max-w-full shrink py-1.5 text-left whitespace-normal wrap-anywhere'
 
 function displayValue(value: unknown) {
   if (value == null) return 'None'
@@ -43,7 +48,7 @@ function ReviewCard({
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="font-semibold">{item.order_id ?? item.id}</h3>
-          <p className="mt-1 font-mono text-xs text-muted-foreground">
+          <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
             {item.kind} · {item.id} · {formatInstant(item.created_at)}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -91,7 +96,7 @@ function ReviewCard({
       )}
       {isDecision ? null : (
         <label className="block max-w-2xl space-y-1 text-sm font-medium">
-          Reason for {item.id}
+          <span className="wrap-anywhere">Reason for {item.id}</span>
           <Input
             value={reason}
             maxLength={2000}
@@ -101,13 +106,18 @@ function ReviewCard({
       )}
       <div className="flex flex-wrap gap-2">
         {!isDecision && onlyMissing ? (
-          <Button disabled={!hasReason || pending} onClick={() => resolve('confirm')}>
+          <Button
+            className={LONG_LABEL}
+            disabled={!hasReason || pending}
+            onClick={() => resolve('confirm')}
+          >
             Confirm not stated in {item.id}
           </Button>
         ) : null}
         {isDecision ? null : (
           <Button
             variant="destructive"
+            className={LONG_LABEL}
             disabled={!hasReason || pending}
             onClick={() => resolve('reject')}
           >
@@ -117,6 +127,7 @@ function ReviewCard({
         {!item.assignee && userId ? (
           <Button
             variant="outline"
+            className={LONG_LABEL}
             disabled={pending}
             onClick={() => onChange(() => assignReviewItem(item, userId))}
           >
@@ -138,10 +149,13 @@ export function ReviewQueue() {
     queryFn: () => listReviewItems({ sync: writable }),
   })
   const change = useMutation({
-    mutationFn: ({ item, apply }: { item: ReviewItem; apply: Change }) => apply(item),
+    mutationFn: ({ item, apply }: { item: ReviewItem; apply: Change; workspace: string }) =>
+      apply(item),
     // A source with several fields can be partly saved before a failure, so reload either way.
     onSettled: () => client.invalidateQueries({ queryKey: ['decisions', 'review-items'] }),
   })
+  // The last result belongs to the workspace it was sent to.
+  const own = change.variables?.workspace === workspace
   const signedOut = items.error instanceof ApiError && items.error.status === 401
 
   return (
@@ -160,9 +174,14 @@ export function ReviewQueue() {
         {items.isPending ? <p role="status">Loading review items…</p> : null}
         {items.isError ? (
           <Limits tone={signedOut ? 'info' : 'danger'}>
-            {signedOut
-              ? 'Sign in to see the review queue. It is only available in your own workspaces.'
-              : 'Review items are unavailable. Try again later.'}
+            {signedOut ? (
+              'Sign in to see the review queue. It is only available in your own workspaces.'
+            ) : (
+              <>
+                <p className="mb-2">The review items could not be loaded.</p>
+                <RetryButton onRetry={() => items.refetch()}>Retry review items</RetryButton>
+              </>
+            )}
           </Limits>
         ) : null}
         {items.data?.items.length === 0 ? (
@@ -181,17 +200,17 @@ export function ReviewQueue() {
                 item={item}
                 userId={user?.id}
                 pending={change.isPending}
-                onChange={(apply) => change.mutate({ item, apply })}
+                onChange={(apply) => change.mutate({ item, apply, workspace })}
               />
             ))}
           </div>
         ) : null}
-        {change.isSuccess ? (
+        {own && change.isSuccess ? (
           <p role="status" className="mt-3 text-sm">
             Review action recorded.
           </p>
         ) : null}
-        {change.isError ? (
+        {own && change.isError ? (
           <Limits tone="danger" role="alert">
             {change.error.message}
           </Limits>

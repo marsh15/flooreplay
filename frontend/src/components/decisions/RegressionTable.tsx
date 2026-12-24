@@ -51,7 +51,8 @@ export function RegressionTable({ run }: { run: RegressionRun }) {
         ))}
       </dl>
       <div
-        className="overflow-x-auto rounded-sm border border-border bg-card"
+        // relative: the visually hidden header text is absolutely positioned and must scroll with it
+        className="relative overflow-x-auto rounded-sm border border-border bg-card"
         tabIndex={0}
         aria-label="Regression cases"
       >

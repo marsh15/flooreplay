@@ -129,6 +129,20 @@ async function inspectAndMap(page: Page) {
     .selectOption({ label: 'Text' })
 }
 
+test('opening the file picker and cancelling keeps the chosen file', async ({ page }) => {
+  const fixture = await setup(page)
+  await page.goto('/incidents/imports')
+  await signIn(page)
+  await inspectAndMap(page)
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByLabel('Local file').click()
+  await chooser
+  await expect(page.getByText('Using unfamiliar.csv')).toBeVisible()
+  await page.getByRole('button', { name: 'Preview source', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Preview: READY' })).toBeVisible()
+  expect(fixture.requests.at(-1)?.body.filename).toBe('unfamiliar.csv')
+})
+
 test('mapping files reuse headers, omit constants, and require a fresh preview', async ({
   page,
 }) => {

@@ -4,12 +4,14 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/components/Auth'
 import { FactDrawer } from '@/components/decisions/FactDrawer'
 import { KnowledgeScrubber } from '@/components/decisions/KnowledgeScrubber'
+import { RetryButton } from '@/components/decisions/RetryButton'
 import { PageHeader, Section, StatusTag } from '@/components/board'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { useDecisionWorkspace } from '@/lib/decision-workspace'
 import { getOrderDecision, getOrderTimeline } from '@/lib/decisions'
 import type { TimelineCursor } from '@/lib/decisions-types'
+import { ApiError } from '@/lib/http'
 import { formatInstant, isUtcIso } from '@/lib/status'
 
 function utcKey(instant: string) {
@@ -109,9 +111,7 @@ export function Timeline() {
       <Alert variant="limit">
         <div className="space-y-2">
           <p>The order timeline could not be loaded.</p>
-          <Button variant="outline" onClick={() => void timeline.refetch()}>
-            Retry timeline
-          </Button>
+          <RetryButton onRetry={() => timeline.refetch()}>Retry timeline</RetryButton>
         </div>
       </Alert>
     )
@@ -156,7 +156,15 @@ export function Timeline() {
           </p>
         )}
         {decision.isError && (
-          <Alert variant="limit">The decision could not be replayed at this cutoff.</Alert>
+          <Alert variant="limit" role="alert">
+            <div className="space-y-2">
+              <p>
+                The decision could not be replayed at this cutoff.
+                {decision.error instanceof ApiError ? ` ${decision.error.message}` : ''}
+              </p>
+              <RetryButton onRetry={() => decision.refetch()}>Retry replay</RetryButton>
+            </div>
+          </Alert>
         )}
         {decision.data && (
           <div className="space-y-3 rounded-sm border border-border bg-card p-4">
@@ -185,7 +193,7 @@ export function Timeline() {
               >
                 {decision.data.recommendation.outcome.replaceAll('_', ' ')}
               </StatusTag>
-              <span className="text-sm">Cutoff {formatInstant(decision.data.cutoff)}</span>
+              <span className="text-sm">Cutoff {formatInstant(decision.data.cutoff, true)}</span>
             </div>
             <p className="text-xs break-all text-muted-foreground">
               <strong className="font-semibold text-foreground">Decision digest:</strong>{' '}
@@ -218,7 +226,7 @@ export function Timeline() {
                 <div className="flex items-center gap-2 border-b border-border bg-muted/50 px-4 py-1.5">
                   <span aria-hidden="true" className="size-1.5 rounded-full bg-foreground" />
                   <time className="font-mono text-xs font-semibold" dateTime={group.knownAt}>
-                    {formatInstant(group.knownAt)}
+                    {formatInstant(group.knownAt, true)}
                   </time>
                   <span className="text-xs text-muted-foreground tabular-nums">
                     · {group.events.length} {group.events.length === 1 ? 'fact' : 'facts'} learned
@@ -228,21 +236,21 @@ export function Timeline() {
                   {group.events.map((event) => (
                     <li
                       key={event.fact_id}
-                      className="grid gap-x-4 gap-y-1 px-4 py-2 md:grid-cols-[9rem_minmax(0,1fr)_auto] md:items-baseline"
+                      className="grid gap-x-4 gap-y-1 px-4 py-2 md:grid-cols-[9rem_minmax(0,1fr)_minmax(0,16rem)] md:items-baseline"
                     >
                       <span>
                         <StatusTag>{event.kind}</StatusTag>
                       </span>
                       <div className="min-w-0">
-                        <p className="text-sm">{event.summary}</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
+                        <p className="text-sm wrap-anywhere">{event.summary}</p>
+                        <p className="mt-0.5 text-xs wrap-anywhere text-muted-foreground">
                           Entity: <span className="font-mono">{event.entity_key}</span> · Source:{' '}
                           {event.source}
                         </p>
                       </div>
                       <Button
                         variant="link"
-                        className="h-auto justify-start px-0 py-0.5 text-xs"
+                        className="h-auto max-w-full shrink justify-start px-0 py-0.5 text-left text-xs whitespace-normal wrap-anywhere"
                         onClick={() => {
                           if (replayCutoff && utcKey(event.known_at) > utcKey(replayCutoff))
                             changeCutoff(times.indexOf(event.known_at))

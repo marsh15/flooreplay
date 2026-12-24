@@ -4,6 +4,7 @@ import { Ledger, Limits, PageHeader, Section, StatusTag } from '@/components/boa
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/components/Auth'
+import { RetryButton } from '@/components/decisions/RetryButton'
 import { WorkspacePicker } from '@/components/decisions/WorkspacePicker'
 import { useDecisionWorkspace } from '@/lib/decision-workspace'
 import { listOrders } from '@/lib/decisions'
@@ -67,7 +68,7 @@ export function DecisionsHome() {
       </div>
       <Section
         title="Urgent orders"
-        detail="The latest settled replay is shown for each order. Open an order to inspect its evidence and arithmetic."
+        detail="Each order shows the engine’s advice from its last saved evaluation. Open an order to replay it and inspect its evidence and arithmetic."
       >
         {orders.isPending ? (
           <p role="status" aria-busy="true">
@@ -86,9 +87,7 @@ export function DecisionsHome() {
                   Orders could not be loaded. Try again when the decisions service is available.
                 </p>
               )}
-              <Button variant="outline" onClick={() => void orders.refetch()}>
-                Retry orders
-              </Button>
+              <RetryButton onRetry={() => orders.refetch()}>Retry orders</RetryButton>
             </div>
           </Alert>
         ) : orders.data.orders.length === 0 ? (
@@ -145,7 +144,7 @@ export function DecisionsHome() {
                       Quantity
                     </th>
                     <th scope="col" className="px-3 py-2.5 pl-6 font-medium">
-                      Latest outcome
+                      Last saved advice
                     </th>
                     <th scope="col" className="px-4 py-2.5 font-medium">
                       Gate
@@ -188,23 +187,34 @@ export function DecisionsHome() {
                         data-label="Quantity"
                         className="p-3 max-md:p-0 max-md:before:mb-0.5 max-md:before:block max-md:before:text-xs max-md:before:font-medium max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)] max-md:before:font-sans px-3 py-3.5 whitespace-nowrap tabular-nums md:text-right"
                       >
-                        {order.total_qty} pcs
+                        {order.total_qty === null ? 'Not recorded' : `${order.total_qty} pcs`}
                       </td>
                       <td
-                        data-label="Latest outcome"
+                        data-label="Last saved advice"
                         className="p-3 max-md:p-0 max-md:before:mb-0.5 max-md:before:block max-md:before:text-xs max-md:before:font-medium max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)] max-md:before:font-sans px-3 py-3.5 md:pl-6"
                       >
                         {order.latest ? (
                           <>
-                            <StatusTag tone={statusTone(order.latest.outcome)}>
+                            <StatusTag
+                              className="whitespace-normal"
+                              tone={statusTone(order.latest.outcome)}
+                            >
                               {OUTCOME_LABEL[order.latest.outcome]}
                             </StatusTag>
                             <p className="mt-1 text-xs text-muted-foreground">
                               {formatInstant(order.latest.cutoff)}
                             </p>
+                            {order.latest.outdated && (
+                              <Link
+                                className="relative z-10 mt-1 inline-block text-xs font-semibold text-primary underline underline-offset-2"
+                                to={`/orders/${encodeURIComponent(order.order_id)}`}
+                              >
+                                Evidence or policy changed since. Replay {order.order_id} now
+                              </Link>
+                            )}
                           </>
                         ) : (
-                          <span className="text-muted-foreground">No settled replay</span>
+                          <span className="text-muted-foreground">Not evaluated yet</span>
                         )}
                       </td>
                       <td

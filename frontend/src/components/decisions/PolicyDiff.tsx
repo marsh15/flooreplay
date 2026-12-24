@@ -11,7 +11,7 @@ export function PolicyDiff({ changes }: { changes: PolicyChange[] }) {
   if (!changes.length) return <p className="text-sm text-muted-foreground">No parameter changes.</p>
   return (
     <div
-      className="overflow-x-auto rounded-sm border border-border bg-card"
+      className="relative overflow-x-auto rounded-sm border border-border bg-card"
       tabIndex={0}
       aria-label="Policy parameter changes"
     >

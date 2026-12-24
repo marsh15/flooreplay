@@ -98,13 +98,14 @@ export interface OrderSummary {
   buyer: string
   style_id: string
   ship_date: string
-  total_qty: string
+  total_qty: string | null
   latest: {
     evaluation_id?: string
     outcome: Outcome
     gate_state: GateState
     cutoff: string
     policy_digest?: string
+    outdated: boolean
   } | null
 }
 
@@ -275,4 +276,6 @@ export interface ImportPreviewInput {
 export interface ImportPublishResult {
   artifact_id: string
   facts_created: number
+  repeated_qc: number
+  usable_from: string
 }

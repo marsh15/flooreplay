@@ -41,6 +41,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { useReturnFocus } from '@/lib/useReturnFocus'
 import savedAi from '@/data/hero-ai.json'
 import { RevisionComparison } from '@/components/RevisionComparison'
 import { IncidentWorkflow } from '@/components/IncidentWorkflow'
@@ -324,6 +325,7 @@ export function IncidentWorkbenchPage() {
     (requestedRevision === null || /^[1-9]\d*$/.test(requestedRevision))
   const analysisId = params.get('analysis')
   const [evidenceId, setEvidenceId] = useState<string | null>(null)
+  const onEvidenceClose = useReturnFocus(evidenceId !== null)
   const incident = useQuery({
     queryKey: ['incident', id, revision, user?.id ?? 'public'],
     queryFn: () => incidentApi.revision(id, revision),
@@ -910,7 +912,7 @@ export function IncidentWorkbenchPage() {
           if (!open) setEvidenceId(null)
         }}
       >
-        <SheetContent className="overflow-y-auto">
+        <SheetContent className="overflow-y-auto" onCloseAutoFocus={onEvidenceClose}>
           <SheetHeader>
             <SheetTitle className="flex items-center gap-2">
               <FileText aria-hidden="true" size={18} />

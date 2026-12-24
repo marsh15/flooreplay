@@ -7,6 +7,7 @@ import { FactDrawer } from '@/components/decisions/FactDrawer'
 import { FreshnessBadge } from '@/components/decisions/FreshnessBadge'
 import { GateBanner } from '@/components/decisions/GateBanner'
 import { RecordDecisionForm } from '@/components/decisions/RecordDecisionForm'
+import { RetryButton } from '@/components/decisions/RetryButton'
 import { ResolveConflict, lotConflicts } from '@/components/decisions/ResolveConflict'
 import { Ledger, LedgerCell, PageHeader, Section, StatusTag } from '@/components/board'
 import { Alert } from '@/components/ui/alert'
@@ -93,9 +94,7 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
       <Alert variant="limit">
         <div className="space-y-2">
           <p>This order decision could not be loaded.</p>
-          <Button variant="outline" onClick={() => void decision.refetch()}>
-            Retry decision
-          </Button>
+          <RetryButton onRetry={() => decision.refetch()}>Retry decision</RetryButton>
           <Button asChild variant="link">
             <Link to="/">Back to orders</Link>
           </Button>
@@ -205,7 +204,7 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
         }
       >
         <p className="mt-2 max-w-3xl text-base text-muted-foreground">
-          Decision evidence known by {formatInstant(view.cutoff)} (IST).
+          Decision evidence known by {formatInstant(view.cutoff)}.
         </p>
       </PageHeader>
       {!view.settled && (
@@ -319,7 +318,11 @@ function OrderReplay({ orderId, workspace }: { orderId: string; workspace: strin
               source={fact.source}
               validFrom={fact.valid_from}
               cutoff={view.cutoff}
-              gateState={view.gate.state}
+              findingState={
+                view.gate.findings.find(
+                  (finding) => finding.state !== 'READY' && finding.fact_ids.includes(fact.id),
+                )?.state
+              }
             />
           ))}
         </div>

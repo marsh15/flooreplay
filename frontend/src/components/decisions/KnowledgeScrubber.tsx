@@ -33,7 +33,7 @@ export function KnowledgeScrubber({
         aria-live="polite"
         className="text-2xl leading-none font-bold tracking-[-0.02em] tabular-nums font-stretch-semi-condensed sm:text-[1.75rem]"
       >
-        {formatInstant(time)}
+        {formatInstant(time, true)}
       </p>
       <div className="flex items-center gap-3">
         <Button
@@ -55,7 +55,7 @@ export function KnowledgeScrubber({
             step={1}
             value={bounded}
             aria-label="Knowledge-time cutoff"
-            aria-valuetext={formatInstant(time)}
+            aria-valuetext={formatInstant(time, true)}
             onChange={(event) => onChange(Number(event.target.value))}
             className="relative z-10 block w-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
           />

@@ -136,12 +136,20 @@ export function WorkspacesPage() {
           ) : (
             <p>No workspace memberships recorded.</p>
           )}
-          <Link
-            className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4"
-            to="/incidents/imports"
-          >
-            Import into a private workspace
-          </Link>
+          <div className="flex flex-wrap gap-x-6">
+            <Link
+              className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4"
+              to="/imports"
+            >
+              Import order evidence
+            </Link>
+            <Link
+              className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4"
+              to="/incidents/imports"
+            >
+              Import into a shortfall investigation (v1)
+            </Link>
+          </div>
         </>
       )}
     </div>
