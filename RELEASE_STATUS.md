@@ -1,5 +1,28 @@
 # Release status: FloorReplay 2.0 (order decisions)
 
+## 2026-12-23 completion audit (not merged or deployed)
+
+An audit of the backend, imports, web app and documentation, on a branch from `main` at `7c063b3`. It is not merged, so the hosted API still runs the earlier rules.
+
+- **Engine.** `decision-v3` stops counting overdue deliveries, checks the age of the supply it counts, does not evaluate a schedule whose cutting date has passed, releases allocations and line commitments that a newer export omits, and counts corrected quality claims. `decision-v1` and `decision-v2` still replay to the same digests.
+- **Imports.** An order's allocation is totalled over its lots. A repeated supplier quality result is recorded once.
+- **Errors.** Text the database cannot store, malformed import values and oversized review packets answer 422. Concurrent version 1 imports and forks no longer collide.
+- **Web app.** Failed reads offer a retry, focus returns after a drawer closes, old advice is marked, and long labels fit a phone screen.
+
+The owner has not yet confirmed the new rules. [Changelog](docs/v2/changelog.md) · [What changed and why](docs/engineering-walkthrough.md)
+
+Three independent reviews of the change found one wrong acceptance, in the new allocation total, and 22 smaller points. All were fixed, except one that no current code path can reach, which is documented in the code.
+
+Verified on the final code, on one machine with throwaway databases and no provider calls:
+
+- 1,488 backend tests and 140 browser tests passed. The browser run used a real API and a fresh owner sandbox, and the API returned no server errors.
+- 17 script tests, Ruff, mypy, ESLint, the production build and both dependency audits passed.
+- A fresh migration, two seeds and an upgrade of a database seeded by `7c063b3` passed. The upgraded database reproduced all 12 stored evaluations.
+- 818 `decision-v1` and `decision-v2` digests were the same before and after.
+- Publishing 10,000 stock rows took 18 seconds on a busy laptop.
+
+Not verified: the Docker images were not rebuilt (their files did not change), and nothing was checked on the hosted service.
+
 ## 2026-12-13 handover check
 
 `main` at `183ddf4` was clean, with no open pull requests or issues. Release verification passed, and the hosted API reported build `e9825e1` (the later commit changed documentation only). The Python audit found no advisories. The frontend audit still reports the low-severity `minimatch` advisory in development tooling; its fix (11.0.10) was published on 30 November and was left for a later update.
@@ -110,7 +133,7 @@ The earlier independent review verified that anonymous replays are limited to 12
 
 FloorReplay 2.0 is complete as a synthetic-data portfolio release. These are deliberate boundaries, not unfinished work:
 
-- **Hosted acceptance covers the public demo.** The private owner flow (sign-in, recording a decision, adopting a policy) is verified in CI on every push against a disposable database. Running it against production would need dedicated production test accounts. [Deployment runbook](DEPLOY.md)
+- **Hosted acceptance covers the public demo.** The private owner flow (sign-in, recording a decision, adopting a policy) is verified in CI on every pull request and push to main against a disposable database. Running it against production would need dedicated production test accounts. [Deployment runbook](DEPLOY.md)
 - **Policy defaults are illustrative.** No practitioner interview took place. The constraint list and default parameters come from the [draft discovery pack](docs/v2/discovery.md) and should be validated before real use.
 - **Note extraction claims no accuracy.** The 100-note English, Tamil and Tanglish corpus (`backend/evaluation/note-benchmark-v1/`) has unreviewed draft labels, and no model has been scored against it. Extraction is not reachable from the web app. A Tamil speaker would need to review the labels before any comparison means anything.
 - **No load or abuse testing.** The anonymous replay limit lives in process memory, so it resets on restart and does not span instances.
@@ -122,6 +145,9 @@ FloorReplay 2.0 is complete as a synthetic-data portfolio release. These are del
 - Review items do not carry the original note text, only the quoted evidence and its character range.
 - API submissions without an idempotency key keep the original append behavior. Workbench retries use a submission key. A deliberate new submission appends a separate record.
 - An order's timeline shows at most 500 facts.
+- The review screen can reject or assign a note item and confirm that a field was not stated. Confirming or correcting a value is API-only.
+- The order list says when any newer evidence or policy exists. It does not work out whether that changes the advice; opening the order does.
+- A supplier result repeated for the same delivery with a different quantity is a second claim, and both are deducted until a reviewer settles the lot. Stock is understated, not overstated.
 - The live browser spec's signed-in half adopts a policy, which a workspace can do once, so it needs a freshly loaded sandbox (CI provides one).
 
 ## Before any real-world use

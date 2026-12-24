@@ -28,10 +28,10 @@ Set these API environment variables:
 |---|---|
 | `FLOORREPLAY_DATABASE_URL` | Neon SQLAlchemy URL with TLS; use pooled for runtime |
 | `FLOORREPLAY_OPENAI_API_KEY` | Your OpenAI project key, entered as a secret |
-| `FLOORREPLAY_ANTHROPIC_API_KEY` | Optional. An Anthropic key for note extraction in the order-decisions backend, entered as a secret. Leave it empty and extraction stays off; the web app does not call it either way |
+| `FLOORREPLAY_ANTHROPIC_API_KEY` | Optional and currently unused: no API route or command calls note extraction, so leave it empty |
 | `FLOORREPLAY_CORS_ORIGINS` | Initially `[]`; replace with your exact Vercel origin in step 4 |
 | `FLOORREPLAY_MODE` | `public` (already in the Blueprint) |
-| `FLOORREPLAY_CLIENT_IP_HEADER` | `CF-Connecting-IP` (already in the Blueprint). Sign-in and replay limits count per visitor address. Without it, every visitor shares the proxy's address, so ten failed sign-ins by anyone block everyone for 15 minutes. Use this only while Cloudflare is in front of the API, as it is on Render; a header that a client can set itself would let it avoid the limits |
+| `FLOORREPLAY_CLIENT_IP_HEADER` | `CF-Connecting-IP` (already in the Blueprint). Sign-in and replay limits count per visitor address. Without it, every visitor shares the proxy's address, so ten sign-in attempts by anyone, successful or not, block everyone for 15 minutes. Use this only while Cloudflare is in front of the API, as it is on Render; a header that a client can set itself would let it avoid the limits |
 
 Keep the model settings from the Blueprint. Select the deployment branch in Render. Wait until `https://YOUR-API.onrender.com/api/v1/health/ready` returns `{"status":"ready"}`. The readiness check includes the database migration. A free Render service can sleep; its first request may take longer. Choose an always-running service if cold starts are unsuitable.
 
@@ -44,7 +44,7 @@ Import the same GitHub repository into Vercel:
 | Root Directory | `frontend` |
 | Framework Preset | Vite |
 | Node.js | 22.x (at least 22.12) or 24.x |
-| Install Command | `pnpm install --frozen-lockfile` |
+| Install Command | `pnpm install --frozen-lockfile --ignore-scripts` (set by `vercel.json`) |
 | Build Command | `pnpm build` |
 | Output Directory | `dist` |
 | Production Branch | Branch containing the deployment configuration |
@@ -97,7 +97,7 @@ python3 scripts/deployment_smoke.py \
 
 The checks make no paid calls. They verify database readiness, JSON API responses, anonymous denial of paid endpoints, allowed and denied CORS preflight, and browser deep links.
 
-Then open the deployed app and walk through POLO-221, including the stock conflict and QA resolution in the knowledge timeline. In a fresh private demo workspace, record a decision with a reason and adopt the candidate policy after acknowledging the regression. For the earlier incident workflow, inspect citations, submit and review a proposal, and download its report. Refresh a deep link and sign out. Optional paid generation has its own usage and receipt checks.
+Then open the deployed app and walk through POLO-221, including the stock conflict and QA resolution in the knowledge timeline. In a fresh private demo workspace (load one with `uv run python -m flooreplay decisions-demo --owner OWNER`), record a decision with a reason and adopt the candidate policy after acknowledging the regression. For the earlier incident workflow, inspect citations, submit and review a proposal, and download its report. Refresh a deep link and sign out. Optional paid generation has its own usage and receipt checks.
 
 ### Record authenticated and restart acceptance
 

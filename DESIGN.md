@@ -1,10 +1,10 @@
 # FloorReplay design
 
-FloorReplay is an evidence workbench for a production supervisor. Its visual identity is the hourly production board: the ruled output sheet and tally board a sewing line already reads. Ink-strong type, large tabular figures, hard horizontal rules, and one cobalt accent for interaction. Product truth, wording and behavior are defined in [PRODUCT.md](PRODUCT.md); this file records how they are drawn.
+FloorReplay is an evidence workbench for a merchandiser or order planner. Its visual identity is the hourly production board: the ruled output sheet and tally board a sewing line already reads. Ink-strong type, large tabular figures, hard horizontal rules, and one cobalt accent for interaction. Product truth, wording and behavior are defined in [PRODUCT.md](PRODUCT.md); this file records how they are drawn.
 
 ## Ground rules
 
-- Light theme only. The supervisor works at a desk or tablet in daylight; there is no dark mode and no `.dark` token set.
+- Light theme only. People work at a desk or tablet in daylight; there is no dark mode and no `.dark` token set.
 - Desktop first. Tablet and phone get a real reading layout and 44px touch targets (`pointer: coarse`), not a scaled-down desktop.
 - Every status is a written label. Color supplements text and never carries meaning alone.
 - No decorative gauges, confidence percentages or ornamental charts. A chart is allowed only when it is drawn from the incident's own records and links to them.
@@ -74,4 +74,4 @@ Saved deterministic bundles, live analyses, historical model outputs and unavail
 
 ## Checks
 
-`pnpm visual` (in `frontend/`) renders every route at 1440 and 390 pixels against the saved demo data and writes screenshots plus an axe summary. Before and after captures from the redesign are in `docs/v1/ui-baseline/`. The expected axe result is no violations.
+`pnpm visual` (in `frontend/`) renders the order list, the earlier-version pages, workspaces, operations and the not-found page at 1440 and 390 pixels against the saved demo data, and writes screenshots plus an axe summary. It records violations without failing on them; the browser specs in `frontend/e2e/` assert them for the order pages. Before and after captures from the redesign are in `docs/v1/ui-baseline/`. The expected axe summary has no violations.

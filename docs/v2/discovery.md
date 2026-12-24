@@ -248,7 +248,7 @@ Each returns PASS, FAIL or NOT_EVALUATED, together with the fact ids used and th
 
 - **FABRIC** (per colour).
   - `req = qty × consumption × (1 + fabric.wastage_pct)`.
-  - `usable_onhand = Σ lot.qty − Σ fabric_qc.qty` for QC facts with `review_state` in {checks_passed, confirmed}. A resolution's `usable_qty` replaces this for its lot.
+  - `usable_onhand = Σ lot.qty − Σ fabric_qc.qty` for QC facts with `review_state` in {checks_passed, confirmed}. A resolution's `usable_qty` replaces this for its lot. (Superseded: answers to several claims add up from 2026-12-22, and `decision-v3` also counts `corrected` claims; see [changelog.md](changelog.md).)
   - `inbound = Σ fabric_inbound.qty` where `eta <= cut_date − inbound_buffer_days`.
   - `committed = Σ fabric_allocation.qty` for other orders.
   - `free = usable_onhand + inbound − committed`. PASS if `free >= req`.

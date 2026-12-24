@@ -34,7 +34,7 @@ Replay is a pure function: `(snapshot, policy, engine_version) → decision`. Th
 | `service.py`, `models.py` | The fact store, stored evaluations, human records, policies, regression runs and owner-only adoption |
 | `views.py` | Read models for the screens: order summaries, the replayed decision with the facts it cites, the knowledge timeline |
 | `extraction/`, `extraction_service.py` | Note extraction with deterministic checks, provider protocol (Anthropic and an OpenAI adapter) and spending ledger. Not reachable from the web app |
-| `review_service.py` | The review queue. An order recorded as NEEDS_REVIEW waits there while the newest decision at the same or a later cutoff is absent or NEEDS_REVIEW. That state is computed from the recorded decisions, never stored; extraction fields that failed a check wait for a reviewer |
+| `review_service.py` | The review queue. A stored evaluation waits there if the engine or a person answered NEEDS_REVIEW, while the newest decision for that order at the same or a later cutoff is absent or NEEDS_REVIEW. That state is computed from the recorded decisions, never stored; extraction fields that failed a check wait for a reviewer |
 | `resolutions.py` | A member's answer to a lot and QC conflict: how much of the lot is usable after that claim. It is a new fact, so earlier replays still show the conflict; a changed answer supersedes the previous one. Answers to several claims on one lot add up, whatever order they were given in |
 | `demo.py` | The synthetic Tiruppur demo, its nine frozen cases and the idempotent seeder |
 
@@ -49,7 +49,10 @@ HTTP lives in `decisions_api.py`, `decisions_imports_api.py` and `decisions_revi
 | Same inputs, same decision | The decision digest is a hash of canonical JSON; replay property tests shuffle the facts |
 | A stored replay uses settled evidence | A cutoff must pass the 120-second horizon and obtain a shared workspace knowledge lock. Fact and coverage writes hold an exclusive lock from before stamping through commit |
 | Historical evaluations keep their evidence | Saved links select the immutable evaluation ID. Reconstruction uses the original policy, engine version, and coverage declaration. A replay uses an export only after all its fact rows are visible at the cutoff |
-| Inventory decisions use the latest complete stock evidence | `decision-v2` uses the latest complete export for the BOM's quality. Older lots omitted from that export drop out of available stock, and QA resolutions apply to the lot observation they name. `decision-v1` remains available for historical replay |
+| Inventory decisions use the latest complete stock evidence | From `decision-v2`, the latest complete export for the BOM's quality is used. Older lots omitted from that export drop out of available stock, and QA resolutions apply to the lot observation they name |
+| Supply and the schedule are judged on the decision day | From `decision-v3`, a delivery is counted only if it is due between the decision day (the factory's date at the cutoff) and its arrival limit, and counted deliveries, other orders' allocations and other orders' line commitments must be fresh. Capacity is not evaluated if cutting had to start before the decision day. An allocation or line commitment omitted from a newer export that lists them is released |
+| Stored decisions keep their rules | Each evaluation names its engine. `policy.py` lists which engines use which rules, `decision-v1` and `decision-v2` stay replayable, and a test pins one digest of each. A change to what an engine returns needs a new version |
+| A stock figure is not counted twice | An import totals an order's allocation over its lots, and a supplier quality result repeated in a later export of the same delivery is recorded once |
 | Final decisions are bound to the displayed replay | The workbench sends the decision digest. A changed replay is rejected. Reusing a submission key with the same inputs returns the existing record |
 | A stock conflict cannot be auto-accepted | The gate returns CONFLICTING and the recommendation rules turn any non-READY gate into NEEDS_REVIEW |
 | A model never decides | Replay imports no provider and no decision route calls one (a test fails if one does); extraction output is verified by deterministic checks and goes to review if any check fails |
@@ -62,7 +65,7 @@ HTTP lives in `decisions_api.py`, `decisions_imports_api.py` and `decisions_revi
 - `pages/decisions/`: the order list, the order workbench, the knowledge timeline, the replay lab, the review queue and imports.
 - `components/decisions/`: gate banner, freshness badge, constraint card, fact drawer, record form, knowledge scrubber, conflict form, policy diff, regression table and the workspace picker.
 - `lib/decisions.ts` is the only module that calls the decisions API. It speaks the backend's generated contract (`lib/generated-api.ts`) and hands the pages the shapes they render.
-- New replays load order-scoped evidence, including historical revisions of the relevant entities. The timeline pages that history under the selected policy. The order list uses an indexed lookup for each order's latest evaluation and shows metadata from that evaluation's cutoff.
+- New replays load order-scoped evidence, including historical revisions of the relevant entities. The timeline pages that history under the selected policy. The order list uses an indexed lookup for each order's latest evaluation and shows metadata from that evaluation's cutoff. It marks an evaluation as overtaken when any newer evidence has settled in the workspace or another policy is adopted. That is a prompt to replay, not a claim that the result differs.
 - Times are stored and sent in UTC and shown in India Standard Time.
 
 ## Tests

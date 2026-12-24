@@ -4,7 +4,7 @@
 
 FloorReplay helps knit-garment exporters in Tiruppur and Coimbatore decide whether to accept an urgent order. It reconstructs what was known at a chosen time, shows the evidence and arithmetic behind each check, and records the merchandiser’s final outcome and reason.
 
-[Open the public demo](https://frontend-tau-khaki-26.vercel.app) · [Technical case study](docs/technical-case-study.md) · [Run locally](#run-locally) · [Verify the project](#verification) · [Release evidence](RELEASE_STATUS.md)
+[Open the public demo](https://frontend-tau-khaki-26.vercel.app) · [Technical case study](docs/technical-case-study.md) · [Engineering walkthrough](docs/engineering-walkthrough.md) · [Run locally](#run-locally) · [Verify the project](#verification) · [Release evidence](RELEASE_STATUS.md)
 
 ![Walkthrough: the POLO-221 order decision, its knowledge timeline moving from READY to CONFLICTING and back, a fact's provenance, and the replay lab.](docs/demo/walkthrough.gif)
 
@@ -28,7 +28,7 @@ The public demo is read-only. Use an owner account and a private workspace to pu
 - **Intake.** CSV preview validates the column mapping, units, dates and stock coverage. Publishing stores the source file and append-only facts. `valid_from` records when the evidence was true. PostgreSQL stamps `known_at` when the application learns it.
 - **Replay.** FastAPI selects the evidence known at the cutoff. The engine evaluates the evidence gate and the fabric, safety stock, trims, sewing capacity, overtime and approval constraints under a versioned policy. The same inputs produce the same decision digest.
 - **History.** Saved links open the original evaluation and its human decisions. The timeline supports earlier pages, and the order list shows order fields from the same cutoff as its displayed outcome.
-- **Review.** A person records the outcome and reason against the displayed replay. The replay lab compares policies on frozen cases and a workspace owner can adopt the candidate after reviewing regressions.
+- **Review.** A person records the outcome and reason against the displayed replay. The replay lab compares policies on frozen cases and a workspace owner can adopt the candidate after reviewing regressions. A workspace member can settle a lot and QC conflict by stating the usable quantity, and the review queue lists orders still awaiting a final decision.
 - **Note extraction.** Optional server-side providers propose structured signals from English, Tamil and Tanglish notes. Deterministic checks validate the signals and queue failures for review. The web app does not invoke v2 extraction, and order replay runs without a model.
 
 ## Repository layout
@@ -62,10 +62,10 @@ docker compose exec api python -m flooreplay decisions-demo --owner owner
 
 ### Develop without application containers
 
-Use Python 3.12+, uv, Node 22.12+, pnpm 10.30.0 and a PostgreSQL database with pgvector. Copy the environment template and set `FLOORREPLAY_DATABASE_URL` for your database. The provider keys are optional and belong on the backend.
+Use Python 3.12+, uv, Node 22.12+, pnpm 10.30.0 and a PostgreSQL database with pgvector. Copy the environment template and set `FLOORREPLAY_DATABASE_URL` for your database; to use the Compose one, run `docker compose up db --wait` and see the comment in the template. The provider keys are optional and belong on the backend.
 
 ```sh
-(cd backend && cp -n .env.example .env && uv sync --frozen)
+(cd backend && { [ -f .env ] || cp .env.example .env; } && uv sync --frozen)
 (cd frontend && pnpm install --frozen-lockfile --ignore-scripts)
 make migrate seed
 make backend-dev
@@ -100,7 +100,7 @@ Use `make generate-api` after changing an HTTP schema. CI checks that OpenAPI, t
 
 ## Scope and operations
 
-- Evidence arrives as CSVs. A material fabric or trims shortfall requires review. The workbench leaves split-shipment planning to the operator. [Product scope](PRODUCT.md)
+- Evidence arrives as CSVs of up to 2 MiB and 10,000 rows. A file is refused if it has no data rows, if two rows give different values for one item, or if line efficiency is not a fraction. A material fabric or trims shortfall requires review. The workbench leaves split-shipment planning to the operator. [Product scope](PRODUCT.md)
 - Note extraction is built and tested but not offered in the web app, and its 100-note benchmark has unreviewed draft labels, so no model accuracy is claimed. The anonymous replay limit is per process. [Scope decisions and known limits](RELEASE_STATUS.md#scope-decisions)
 - Earlier versions remain available in the navigation. The sewing-line investigation workbench has its own [documentation](docs/v1/), and the operator-coverage product has a `coverage-v1` tag.
 - Hosted deployment uses Vercel, Render and Neon. The runbooks cover that setup, container deployment, backups and recovery. [Hosted deployment](DEPLOY_VERCEL.md) · [Container deployment](DEPLOY.md)
