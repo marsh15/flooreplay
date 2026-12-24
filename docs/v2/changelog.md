@@ -82,7 +82,7 @@ Rules:
 - Engine version: new, `decision-v3`. `decision-v1` and `decision-v2` are unchanged: 818 digests over the demo cases and 400 generated situations were identical before and after, and `test_stored_decisions_of_earlier_engines_keep_their_digests` pins one of each. An adopted policy keeps its parameters and runs on the current engine, as it did for `decision-v2`, so a workspace needs a new comparison before it can adopt another candidate.
 - PLAN.md section: "Constraints" (FABRIC, TRIMS, CAPACITY) and "ContextGate" (not edited).
 - Affected tasks / tests: T7, T8, T9 (`decisions/gate.py`, `constraints.py`, `replay.py`, `policy.py`, `tests/decisions/test_dated_supply.py`).
-- Decided by: owner to confirm.
+- Decided by: owner, confirmed 2026-12-24.
 
 ### 2026-12-23 Imports: allocations over several lots, and repeated supplier results
 
@@ -93,4 +93,4 @@ Rules:
   - Before, a supplier quality result that appeared again in a later export was a second claim and was deducted twice. After, a result with the same delivery reference, lot, issue and quantity is recorded once, and the publish answer says how many were left out.
 - PLAN.md section: "Sources" (not edited).
 - Affected tasks / tests: T15, T16 (`decisions/imports.py`, `publish.py`, `test_imports_profiles.py`, `test_publish.py`).
-- Decided by: owner to confirm.
+- Decided by: owner, confirmed 2026-12-24.

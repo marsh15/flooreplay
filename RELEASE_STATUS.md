@@ -1,15 +1,15 @@
 # Release status: FloorReplay 2.0 (order decisions)
 
-## 2026-12-23 completion audit (not merged or deployed)
+## 2026-12-23 completion audit
 
-An audit of the backend, imports, web app and documentation, on a branch from `main` at `7c063b3`. It is not merged, so the hosted API still runs the earlier rules.
+An audit of the backend, imports, web app and documentation, merged in PR #17 from a branch of `main` at `7c063b3`. The hosted API applies the new rules only once it runs a build that includes that merge, which has not been checked.
 
 - **Engine.** `decision-v3` stops counting overdue deliveries, checks the age of the supply it counts, does not evaluate a schedule whose cutting date has passed, releases allocations and line commitments that a newer export omits, and counts corrected quality claims. `decision-v1` and `decision-v2` still replay to the same digests.
 - **Imports.** An order's allocation is totalled over its lots. A repeated supplier quality result is recorded once.
 - **Errors.** Text the database cannot store, malformed import values and oversized review packets answer 422. Concurrent version 1 imports and forks no longer collide.
 - **Web app.** Failed reads offer a retry, focus returns after a drawer closes, old advice is marked, and long labels fit a phone screen.
 
-The owner has not yet confirmed the new rules. [Changelog](docs/v2/changelog.md) · [What changed and why](docs/engineering-walkthrough.md)
+The owner confirmed the new rules on 2026-12-24. [Changelog](docs/v2/changelog.md) · [What changed and why](docs/engineering-walkthrough.md)
 
 Three independent reviews of the change found one wrong acceptance, in the new allocation total, and 22 smaller points. All were fixed, except one that no current code path can reach, which is documented in the code.
 
