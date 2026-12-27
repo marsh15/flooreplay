@@ -1,10 +1,16 @@
 name: Release verification
+# A branch is tested by its pull request. Running on codex/** pushes as well tested each commit twice.
 on:
   pull_request:
   push:
-    branches: [main, 'codex/**']
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
+# A newer push to a pull request replaces its run in progress. Every push to main runs to the end.
+concurrency:
+  group: verify-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
     runs-on: ubuntu-latest
